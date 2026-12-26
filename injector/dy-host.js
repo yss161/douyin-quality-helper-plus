@@ -279,7 +279,7 @@
       version: '1.0.0',
       script: {
         name: '抖音优化',
-        version: '2026.12.26.2',
+        version: '2026.12.26.3',
         namespace: 'https://github.com/WhiteSevs/TamperMonkeyScript',
         supportURL: 'https://github.com/WhiteSevs/TamperMonkeyScript/issues',
         description: '视频过滤、自定义清晰度、屏蔽弹窗等',

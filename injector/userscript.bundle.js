@@ -4,11 +4,11 @@
  * 内容：GM 兼容层 + 左侧栏设置入口 + UMD 依赖 + 原版用户脚本
  * 重新生成：node tools/build-userscript.js
  *
- * 版本：20261226124102（装载器据此判断内外部脚本谁更新）
+ * 版本：20261226135528（装载器据此判断内外部脚本谁更新）
  * =========================================================================*/
 ;(function () {
   var __dyBundleStart = Date.now();
-  try { window.__DY_BUNDLE_VERSION__ = 20261226124102; } catch (e) {}
+  try { window.__DY_BUNDLE_VERSION__ = 20261226135528; } catch (e) {}
 
 /* ==== dy-host ==== */
 /* ============================================================================
@@ -292,7 +292,7 @@
       version: '1.0.0',
       script: {
         name: '抖音优化',
-        version: '2026.12.26.2',
+        version: '2026.12.26.3',
         namespace: 'https://github.com/WhiteSevs/TamperMonkeyScript',
         supportURL: 'https://github.com/WhiteSevs/TamperMonkeyScript/issues',
         description: '视频过滤、自定义清晰度、屏蔽弹窗等',
@@ -29600,14 +29600,14 @@
 /* ====== LIVE-SHARE-CLEAN-END ====== */
 
 /* ====== SCRIPT-BEGIN ====== */
-window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","description":"视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等","author":"WhiteSevs","namespace":"https://github.com/WhiteSevs/TamperMonkeyScript","match":["*://*.douyin.com/*","*://*.iesdouyin.com/*"],"exclude":["*://creator.douyin.com/*"],"require":["https://fastly.jsdelivr.net/gh/WhiteSevs/TamperMonkeyScript@86be74b83fca4fa47521cded28377b35e1d7d2ac/lib/CoverUMD/index.js","https://fastly.jsdelivr.net/npm/@whitesev/utils@2.15.2/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/domutils@2.0.12/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/pops@4.2.10/dist/index.umd.js","https://fastly.jsdelivr.net/npm/qmsg@1.7.3/dist/index.umd.js"]};
+window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","description":"视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等","author":"WhiteSevs","namespace":"https://github.com/WhiteSevs/TamperMonkeyScript","match":["*://*.douyin.com/*","*://*.iesdouyin.com/*"],"exclude":["*://creator.douyin.com/*"],"require":["https://fastly.jsdelivr.net/gh/WhiteSevs/TamperMonkeyScript@86be74b83fca4fa47521cded28377b35e1d7d2ac/lib/CoverUMD/index.js","https://fastly.jsdelivr.net/npm/@whitesev/utils@2.15.2/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/domutils@2.0.12/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/pops@4.2.10/dist/index.umd.js","https://fastly.jsdelivr.net/npm/qmsg@1.7.3/dist/index.umd.js"]};
 (function () {
   var __run = function () {
     try {
       // ==UserScript==
       // @name         抖音优化
       // @namespace    https://github.com/WhiteSevs/TamperMonkeyScript
-      // @version      2026.12.26.2
+      // @version      2026.12.26.3
       // @author       WhiteSevs
       // @description  视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等
       // @license      GPL-3.0-only
@@ -40792,6 +40792,148 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
               return `${qualityMin}P`;
             };
       
+            // 下载成功/失败通知：统一深色、右下角、带关闭按钮、默认 6 秒后自动关闭。
+            const DOWNLOAD_TOAST_TIMEOUT = 6000;
+            const DOWNLOAD_TOAST_STYLE_ID = "dy-dl-toast-style";
+            const DOWNLOAD_TOAST_CSS = `
+              .qmsg.qmsg-data-position-bottomright {
+                position: fixed !important;
+                top: auto !important;
+                right: 20px !important;
+                bottom: 20px !important;
+                left: auto !important;
+                width: auto !important;
+                max-width: min(440px, calc(100vw - 40px)) !important;
+                transform: none !important;
+                align-items: flex-end !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-item {
+                max-width: 100% !important;
+                padding: 6px 0 0 !important;
+                text-align: left !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-item:first-child {
+                margin-top: 0 !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-content-wrapper {
+                position: relative !important;
+                display: flex !important;
+                align-items: flex-start !important;
+                max-width: 100% !important;
+                padding: 10px 40px 10px 12px !important;
+                border: 1px solid rgba(255, 255, 255, .14) !important;
+                border-radius: 10px !important;
+                background: #1c1d22 !important;
+                color: #f2f3f5 !important;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, .55) !important;
+                text-align: left !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-content-text {
+                min-width: 0 !important;
+                color: #f2f3f5 !important;
+                font-size: 13px !important;
+                line-height: 20px !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-content-wrapper > .qmsg-icon {
+                flex: 0 0 auto !important;
+                margin: 2px 8px 0 0 !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-icon-close {
+                position: absolute !important;
+                top: 7px !important;
+                right: 7px !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                flex: 0 0 auto !important;
+                width: 24px !important;
+                height: 24px !important;
+                margin: 0 !important;
+                padding: 4px !important;
+                box-sizing: border-box !important;
+                border-radius: 6px !important;
+                background: transparent !important;
+                color: rgba(255, 255, 255, .65) !important;
+                cursor: pointer !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-icon-close:hover {
+                background: rgba(255, 255, 255, .12) !important;
+                color: #fff !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-icon-close svg {
+                display: block !important;
+                width: 14px !important;
+                height: 14px !important;
+              }
+              .qmsg.qmsg-data-position-bottomright .qmsg-icon-close svg path {
+                stroke: currentColor !important;
+              }
+              @media (max-width: 550px) {
+                .qmsg.qmsg-data-position-bottomright {
+                  right: 12px !important;
+                  bottom: 12px !important;
+                  max-width: calc(100vw - 24px) !important;
+                }
+              }
+            `;
+            const injectDownloadToastStyle = ($root) => {
+              if (!$root || typeof $root.querySelector !== "function") return;
+              if ($root.querySelector("#" + DOWNLOAD_TOAST_STYLE_ID)) return;
+              const $style = document.createElement("style");
+              $style.id = DOWNLOAD_TOAST_STYLE_ID;
+              $style.textContent = DOWNLOAD_TOAST_CSS;
+              $root.appendChild($style);
+            };
+            const ensureDownloadToastStyles = () => {
+              try {
+                const seen = new Set();
+                const parents = [document.fullscreenElement, document.body, document.documentElement, document];
+                parents.forEach(($parent) => {
+                  if (!$parent || typeof $parent.querySelectorAll !== "function") return;
+                  $parent.querySelectorAll(".qmsg-shadow-container").forEach(($container) => {
+                    if (seen.has($container)) return;
+                    seen.add($container);
+                    if ($container.shadowRoot) injectDownloadToastStyle($container.shadowRoot);
+                  });
+                });
+              } catch (e) {}
+            };
+            const showDownloadNotice = (type, content, options) => {
+              const opts = Object.assign(
+                {
+                  position: "bottomright",
+                  autoClose: true,
+                  timeout: DOWNLOAD_TOAST_TIMEOUT,
+                  showClose: true,
+                  listenEventToPauseAutoClose: true,
+                  zIndex: 2147482000,
+                  customClass: "dy-dl-toast",
+                },
+                options || {}
+              );
+              const originalAfterRender = opts.afterRender;
+              opts.afterRender = function (inst) {
+                try {
+                  const $item = inst && inst.$el && inst.$el.$item;
+                  const $root = $item && $item.getRootNode ? $item.getRootNode() : null;
+                  injectDownloadToastStyle($root);
+                  ensureDownloadToastStyles();
+                  const $close = $item && $item.querySelector ? $item.querySelector(".qmsg-icon-close") : null;
+                  if ($close) {
+                    $close.setAttribute("role", "button");
+                    $close.setAttribute("tabindex", "0");
+                    $close.setAttribute("aria-label", "关闭提示");
+                    $close.setAttribute("title", "关闭");
+                  }
+                } catch (e) {}
+                if (typeof originalAfterRender === "function") originalAfterRender(inst);
+              };
+              ensureDownloadToastStyles();
+              const fn = qmsg.default && qmsg.default[type];
+              if (typeof fn === "function") return fn.call(qmsg.default, content, opts);
+              return null;
+            };
+      
             const ensureDownloadProgressStyle = () => {
               if (document.getElementById("dy-download-progress-style")) return;
               const $style = domUtils.createElement("style");
@@ -40971,24 +41113,24 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
               const savedPath = info && typeof info.path === "string" ? info.path : "";
               const openTarget = savedPath || getDownloadDirSetting() || "";
               if (!bridge || typeof bridge.openFolder !== "function") {
-                qmsg.default.success(`下载 ${fileName} 已完成`);
+                showDownloadNotice("success", `下载 ${fileName} 已完成`);
                 return;
               }
               const toastId = "dy-dl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
               const html = `
                 <span class="dy-dl-success-row" data-dl-id="${toastId}" style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;vertical-align:middle;text-align:left;line-height:20px;max-width:100%;">
                   <span class="dy-dl-success-text" style="overflow-wrap:anywhere;">下载 ${escapeParseHtml(fileName)} 已完成</span>
-                  <button type="button" class="dy-dl-open-dir-btn" style="display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 10px;border:1px solid #1677ff;border-radius:4px;background:#1677ff;color:#fff;font-family:inherit;font-size:12px;line-height:20px;white-space:nowrap;cursor:pointer;">打开下载目录</button>
+                  <button type="button" class="dy-dl-open-dir-btn" style="display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 10px;border:1px solid #2563eb;border-radius:5px;background:#2563eb;color:#fff;font-family:inherit;font-size:12px;line-height:20px;white-space:nowrap;cursor:pointer;">打开下载目录</button>
                 </span>
               `;
-              qmsg.default.success(html, {
+              showDownloadNotice("success", html, {
                 isHTML: true,
-                timeout: 10000,
+                timeout: DOWNLOAD_TOAST_TIMEOUT,
                 isLimitWidth: true,
-                limitWidthNum: 360,
+                limitWidthNum: 320,
                 limitWidthWrap: "wrap",
                 isTextWrap: true,
-                customClass: toastId,
+                customClass: "dy-dl-toast",
                 afterRender(inst) {
                   try {
                     const $item = inst && inst.$el && inst.$el.$item;
@@ -41003,8 +41145,8 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                         const $ownStyle = document.createElement("style");
                         $ownStyle.id = "dy-dl-open-dir-style";
                         $ownStyle.textContent =
-                          ".dy-dl-open-dir-btn:hover{background:#0958d9 !important;border-color:#0958d9 !important;}" +
-                          ".dy-dl-open-dir-btn:active{background:#003eb3 !important;border-color:#003eb3 !important;}";
+                          ".dy-dl-open-dir-btn:hover{background:#1d4ed8 !important;border-color:#1d4ed8 !important;}" +
+                          ".dy-dl-open-dir-btn:active{background:#1e40af !important;border-color:#1e40af !important;}";
                         $host.appendChild($ownStyle);
                       }
                     } catch (styleErr) {}
@@ -41027,7 +41169,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                           inst.close();
                         } catch (e) {}
                       } else {
-                        qmsg.default.error("无法打开下载目录，请手动到保存路径查看", { timeout: 3000 });
+                        showDownloadNotice("error", "无法打开下载目录，请手动到保存路径查看", { timeout: 4000 });
                       }
                     });
                   } catch (err) {
@@ -41043,7 +41185,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                 if (typeof url === "string" && url && !candidateUrls.includes(url)) candidateUrls.push(url);
               });
               if (!candidateUrls.length) {
-                qmsg.default.error("未获取到下载地址");
+                showDownloadNotice("error", "未获取到下载地址");
                 return false;
               }
               let finalFileName = fileName || "douyin-download";
@@ -41088,7 +41230,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                       : lastError
                       ? String(lastError)
                       : "";
-                  qmsg.default.error(`下载 ${finalFileName} 失败或已取消${reason ? " 原因：" + reason : ""}`, { timeout: 6e3 });
+                  showDownloadNotice("error", `下载 ${finalFileName} 失败或已取消${reason ? " 原因：" + reason : ""}`, { timeout: 6000 });
                   return;
                 }
                 const currentUrl = candidateUrls[attemptIndex++];
@@ -41283,19 +41425,6 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                 </div>
               `;
       
-              const videoRowCount = videoOptions.length;
-              const musicRowCount = musicOptions.length;
-              const pictureRowCount = Math.ceil(pictureOptions.length / 2);
-              let contentHeight = 22;
-              if (videoRowCount) contentHeight += 20 + videoRowCount * 66 + 8;
-              if (pictureOptions.length) contentHeight += 20 + pictureRowCount * 146 + 8;
-              if (musicRowCount) contentHeight += 20 + musicRowCount * 54 + 8;
-              contentHeight += 8 + 32;
-              const dialogHeight = Math.min(
-                Math.max(contentHeight + 58, 190),
-                Math.max(220, Math.floor(window.innerHeight * 0.82))
-              );
-      
               const $dialog = __pops__.alert({
                 title: {
                   text: videoOptions.length ? `下载视频（${videoOptions.length} 个清晰度）` : "资源下载",
@@ -41306,29 +41435,69 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                   html: true,
                 },
                 mask: {
-                  enable: true,
-                  clickEvent: { toClose: true },
+                  enable: false,
                 },
                 btn: { ok: { enable: false } },
-                width: window.innerWidth > 550 ? "440px" : "88vw",
-                height: `${dialogHeight}px`,
-                drag: true,
-                dragLimit: true,
+                width: window.innerWidth > 550 ? "420px" : "calc(100vw - 32px)",
+                height: "auto",
+                position: "bottom_right",
+                class: "dy-dl-pops",
+                zIndex: 2147482000,
+                drag: false,
+                dragLimit: false,
                 style: `
+                  .pops.dy-dl-pops {
+                    --pops-bg-color: #1c1d22;
+                    --pops-bd-color: rgba(255, 255, 255, .12);
+                    --pops-color: #e6e8ec;
+                    --pops-title-color: #f3f4f6;
+                    --pops-title-border-color: rgba(255, 255, 255, .08);
+                    --pops-content-color: #e6e8ec;
+                    position: fixed !important;
+                    top: auto !important;
+                    right: 24px !important;
+                    bottom: 24px !important;
+                    left: auto !important;
+                    background: #1c1d22 !important;
+                    color: #e6e8ec !important;
+                    border: 1px solid rgba(255, 255, 255, .14) !important;
+                    border-radius: 12px !important;
+                    box-shadow: 0 14px 40px rgba(0, 0, 0, .55) !important;
+                    max-height: calc(100vh - 48px) !important;
+                    overflow: hidden !important;
+                  }
+                  .pops.dy-dl-pops .pops-title {
+                    background: #23252b !important;
+                    border-bottom: 1px solid rgba(255, 255, 255, .08) !important;
+                  }
+                  .pops.dy-dl-pops .pops-alert-title-text {
+                    color: #f3f4f6 !important;
+                    font-size: 15px !important;
+                  }
+                  .pops.dy-dl-pops .pops-header-control i {
+                    color: rgba(255, 255, 255, .6) !important;
+                  }
+                  .pops.dy-dl-pops .pops-header-control:hover i {
+                    color: #fff !important;
+                  }
+                  .pops.dy-dl-pops .pops-content {
+                    background: transparent !important;
+                    scrollbar-color: rgba(255, 255, 255, .22) transparent;
+                  }
                   .dy-dl-dialog {
                     padding: 10px 14px 12px;
                     box-sizing: border-box;
                     display: flex;
                     flex-direction: column;
                     gap: 8px;
-                    color: var(--pops-content-color, inherit);
+                    color: #e6e8ec;
                     font-size: 14px;
                     line-height: 1.35;
                   }
                   .dy-dl-section-title {
                     padding: 0 2px;
                     font-size: 12px;
-                    opacity: .62;
+                    color: rgba(255, 255, 255, .56);
                   }
                   .dy-dl-options {
                     display: flex;
@@ -41338,31 +41507,39 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                     overflow-y: auto;
                     padding-right: 2px;
                   }
-                  .dy-dl-option,
-                  .dy-dl-music-option {
+                  .pops.dy-dl-pops .dy-dl-option,
+                  .pops.dy-dl-pops .dy-dl-music-option {
                     -webkit-appearance: none;
                     appearance: none;
                     display: flex;
                     align-items: center;
                     gap: 10px;
                     width: 100%;
-                    padding: 10px 12px;
+                    height: auto !important;
+                    min-height: 0 !important;
+                    margin: 0 !important;
+                    float: none !important;
+                    padding: 10px 12px !important;
                     box-sizing: border-box;
-                    border: 1px solid rgba(128, 128, 128, .28);
-                    border-radius: 8px;
-                    background: rgba(128, 128, 128, .08);
-                    color: inherit;
+                    border: 1px solid rgba(255, 255, 255, .14) !important;
+                    border-radius: 8px !important;
+                    background: rgba(255, 255, 255, .05) !important;
+                    color: #f1f3f5 !important;
+                    box-shadow: none !important;
                     cursor: pointer;
                     text-align: left;
                     font: inherit;
+                    font-size: 14px !important;
                     line-height: 1.35;
+                    white-space: normal !important;
                     transition: background-color .15s, border-color .15s;
                   }
-                  .dy-dl-option:hover,
-                  .dy-dl-music-option:hover,
-                  .dy-dl-pic-option:hover {
-                    background: rgba(64, 158, 255, .14);
-                    border-color: rgba(64, 158, 255, .75);
+                  .pops.dy-dl-pops .dy-dl-option:hover,
+                  .pops.dy-dl-pops .dy-dl-music-option:hover,
+                  .pops.dy-dl-pops .dy-dl-pic-option:hover {
+                    background: rgba(64, 158, 255, .2) !important;
+                    border-color: rgba(110, 175, 255, .85) !important;
+                    color: #fff !important;
                   }
                   .dy-dl-badge {
                     flex: 0 0 auto;
@@ -41393,7 +41570,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                   }
                   .dy-dl-meta {
                     font-size: 12px;
-                    opacity: .62;
+                    color: rgba(255, 255, 255, .56);
                     white-space: nowrap;
                     overflow: hidden;
                     text-overflow: ellipsis;
@@ -41401,10 +41578,10 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                   .dy-dl-arrow {
                     flex: 0 0 auto;
                     font-size: 16px;
-                    opacity: .55;
+                    color: rgba(255, 255, 255, .5);
                   }
-                  .dy-dl-music-option {
-                    padding: 9px 12px;
+                  .pops.dy-dl-pops .dy-dl-music-option {
+                    padding: 9px 12px !important;
                   }
                   .dy-dl-music-text {
                     flex: 1;
@@ -41422,13 +41599,13 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                     padding: 7px 10px;
                     box-sizing: border-box;
                     border-radius: 6px;
-                    background: rgba(128, 128, 128, .1);
+                    background: rgba(255, 255, 255, .06);
+                    color: rgba(255, 255, 255, .7);
                     font-size: 12px;
-                    opacity: .78;
                   }
                   .dy-dl-path-label {
                     flex: 0 0 auto;
-                    opacity: .8;
+                    color: rgba(255, 255, 255, .48);
                   }
                   .dy-dl-path-value {
                     flex: 1;
@@ -41451,9 +41628,9 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                     overflow: hidden;
                     padding: 0;
                     box-sizing: border-box;
-                    border: 1px solid rgba(128, 128, 128, .28);
+                    border: 1px solid rgba(255, 255, 255, .14);
                     border-radius: 8px;
-                    background: rgba(128, 128, 128, .08);
+                    background: rgba(255, 255, 255, .05);
                     cursor: pointer;
                     transition: background-color .15s, border-color .15s;
                   }
@@ -41462,12 +41639,13 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                     width: 100%;
                     height: 110px;
                     object-fit: cover;
-                    background: rgba(128, 128, 128, .15);
+                    background: rgba(255, 255, 255, .08);
                   }
                   .dy-dl-pic-meta {
                     display: block;
                     padding: 6px 8px;
                     box-sizing: border-box;
+                    color: rgba(255, 255, 255, .72);
                     font-size: 12px;
                     white-space: nowrap;
                     overflow: hidden;
@@ -41491,7 +41669,13 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                   .dy-dl-empty {
                     padding: 18px 10px;
                     text-align: center;
-                    opacity: .7;
+                    color: rgba(255, 255, 255, .65);
+                  }
+                  @media (max-width: 550px) {
+                    .pops.dy-dl-pops {
+                      right: 12px !important;
+                      bottom: 12px !important;
+                    }
                   }
                 `,
               });
@@ -41507,7 +41691,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                     const index = Number($videoBadge.getAttribute("data-pic-video-index"));
                     const picOpt = pictureOptions[index];
                     if (!picOpt || !picOpt.videoList.length) {
-                      qmsg.default.error("未获取到图片视频信息");
+                      showDownloadNotice("error", "未获取到图片视频信息");
                       return;
                     }
                     const clonePictureInfo = structuredClone(picOpt.info);
@@ -41533,7 +41717,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                     const index = Number($videoOption.getAttribute("data-video-option"));
                     const opt = videoOptions[index];
                     if (!opt) {
-                      qmsg.default.error("未获取到视频信息");
+                      showDownloadNotice("error", "未获取到视频信息");
                       return;
                     }
                     startFileDownload({
@@ -41681,7 +41865,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
             };
             const onClick = ($click) => {
               if ($click.closest('[data-e2e="feed-live"]')) {
-                qmsg.default.error("无法解析直播video的下载信息");
+                showDownloadNotice("error", "无法解析直播video的下载信息");
                 return;
               }
               const parentReactFilber = utils$1.getReactInstance($click?.parentElement)?.reactFiber;
@@ -41691,7 +41875,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
               const basePlayerContainerReactFiber = utils$1.getReactInstance($basePlayerContainer)?.reactFiber;
               if (!parentReactFilber && !basePlayerContainerReactFiber) {
                 log.error($click, parentReactFilber, $basePlayerContainer, basePlayerContainerReactFiber);
-                qmsg.default.error("获取rectFiber属性失败");
+                showDownloadNotice("error", "获取rectFiber属性失败");
                 return;
               }
               try {
@@ -41720,7 +41904,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                 });
                 if (!awemeInfo) {
                   log.error($click, parentReactFilber, basePlayerContainerReactFiber);
-                  qmsg.default.error("获取awemeInfo属性失败");
+                  showDownloadNotice("error", "获取awemeInfo属性失败");
                   return;
                 }
                 log.info("DOM上的的awemeInfo：", awemeInfo);
@@ -41769,7 +41953,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                     })
                   );
                 if (!videoDownloadUrlList.length && !pictureDownloadUrlList.length) {
-                  qmsg.default.error("未解析出有效的资源信息");
+                  showDownloadNotice("error", "未解析出有效的资源信息");
                   return;
                 }
                 const downloadTime = utils$1.formatTime(void 0, "yyyy-MM-dd_HH:mm:ss");
@@ -41814,7 +41998,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","des
                 });
               } catch (error) {
                 log.error(error);
-                qmsg.default.error("解析视频失败：" + error.message);
+                showDownloadNotice("error", "解析视频失败：" + error.message);
               }
             };
             if ($parseNode) onClick($parseNode);
