@@ -19,7 +19,11 @@ namespace DouyinQualityHelper
         [STAThread]
         public static int Main(string[] args)
         {
-            bool cli = args != null && args.Length > 0;
+            // --elevated-action 是 GUI 通过 UAC 提权重启自己时带上的参数，
+            // 必须继续走窗口模式并自动执行刚才的操作，不能当成命令行模式弹黑框。
+            bool elevatedGui = args != null && args.Length > 0 &&
+                               (args[0] == "--elevated-action" || args[0] == "--elevated");
+            bool cli = args != null && args.Length > 0 && !elevatedGui;
             if (cli)
             {
                 if (!AttachConsole(ATTACH_PARENT_PROCESS)) AllocConsole();
@@ -61,6 +65,17 @@ namespace DouyinQualityHelper
                 {
                     Console.WriteLine("douyin-quality-helper " + typeof(Program).Assembly.GetName().Version);
                     Console.WriteLine("tool " + VersionChecker.GetToolVersion());
+                    return 0;
+                }
+                if (cmd == "--locate" || cmd == "/locate")
+                {
+                    var roots = DouyinLocator.FindAllInstallRoots();
+                    if (roots.Count == 0)
+                    {
+                        Console.Error.WriteLine("未找到抖音安装目录");
+                        return 1;
+                    }
+                    foreach (var r in roots) Console.WriteLine(r);
                     return 0;
                 }
                 if (cmd == "--kill" || cmd == "/kill") return KillCli(args);

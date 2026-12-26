@@ -88,7 +88,8 @@
         /** 实例配置的默认值 */
         get config() {
             return {
-                parent: document.body || document.documentElement,
+                // 本地修改：全屏时把提示挂进 fullscreenElement，否则原生全屏下看不到
+                parent: (typeof document !== "undefined" && document.fullscreenElement) || document.body || document.documentElement,
                 useShadowRoot: true,
                 shadowRootMode: "open",
                 animation: true,
@@ -613,7 +614,16 @@
             let $shadowRoot;
             /** 容器包裹的元素 */
             let $wrapper;
-            $shadowContainer = document.querySelector(".qmsg-shadow-container");
+            // 本地修改：只在当前父容器里找已有的 qmsg 根节点，避免复用到挂在 body 上、
+            // 全屏时不可见的旧节点。
+            const $qmsgParent = this.setting.parent || document.body || document.documentElement;
+            const $existingQmsgContainers = document.querySelectorAll(".qmsg-shadow-container");
+            for (const $existing of $existingQmsgContainers) {
+                if ($existing.parentElement === $qmsgParent) {
+                    $shadowContainer = $existing;
+                    break;
+                }
+            }
             $shadowRoot = this.setting.useShadowRoot ? $shadowContainer?.shadowRoot : $shadowContainer;
             if (!$shadowContainer) {
                 // 页面中不存在ShadowRoot容器元素
@@ -638,7 +648,7 @@
                     QmsgUtils.setSafeHTML(__$ownStyle__, this.setting.style);
                     $contentContainer.insertAdjacentElement("afterend", __$ownStyle__);
                 }
-                this.setting.parent.appendChild($shadowContainer);
+                $qmsgParent.appendChild($shadowContainer);
             }
             if ($shadowRoot == null) {
                 throw new TypeError("QmsgInst " + QmsgDefaultConfig.PLUGIN_NAME + " $shadowRoot is null");
@@ -888,7 +898,9 @@
         const settingStr = QmsgUtils.toStr(setting);
         // 寻找已生成的实例是否存在配置相同的
         let qmsgItemInfo = QmsgInstStorage.insInfoList.find((item) => {
-            return item.configStr === optionStr && item.inst.settingStr === settingStr;
+            // 本地修改：父容器不同（例如全屏元素与 body）时不要复用旧实例，
+            // 否则全屏下会复用到挂在 body 上、不可见的提示。
+            return item.configStr === optionStr && item.inst.settingStr === settingStr && item.inst.setting.parent === setting.parent;
         });
         let qmsgInst = qmsgItemInfo?.inst;
         if (qmsgInst == null) {

@@ -2359,11 +2359,19 @@
        * @param $ele
        */
       appendBody($ele) {
-          if (PopsCore.document.body) {
-              PopsCore.document.body.appendChild($ele);
+          // 本地修改：HTML5 原生全屏只渲染 document.fullscreenElement 子树，
+          // 挂到 document.body 的弹窗/菜单在全屏下完全不可见，这里优先挂进全屏元素。
+          const doc = PopsCore.document;
+          const $fullscreen = doc.fullscreenElement;
+          if ($fullscreen && $fullscreen.tagName !== "VIDEO" && $fullscreen.tagName !== "AUDIO") {
+              $fullscreen.appendChild($ele);
+              return;
+          }
+          if (doc.body) {
+              doc.body.appendChild($ele);
           }
           else {
-              PopsCore.document.documentElement.appendChild($ele);
+              doc.documentElement.appendChild($ele);
           }
       }
       /**

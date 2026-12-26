@@ -1,6 +1,6 @@
 # 抖音 PC 版 —— 强制最高画质（增强版）
 
-**v2.2.0** ｜ [更新日志](CHANGELOG.md) ｜ [版本清单](versions.json) ｜ [MIT](LICENSE) ｜ [第三方引用](THIRD-PARTY-NOTICES.md)
+**v2.3.0** ｜ [更新日志](CHANGELOG.md) ｜ [版本清单](versions.json) ｜ [MIT](LICENSE) ｜ [第三方引用](THIRD-PARTY-NOTICES.md)
 
 > 本项目基于 [GUAPIXIA/Douyin_Mandatory_maximum_graphics_quality](https://github.com/GUAPIXIA/Douyin_Mandatory_maximum_graphics_quality)（MIT）派生开发，
 > 并集成了 [WhiteSevs/TamperMonkeyScript](https://github.com/WhiteSevs/TamperMonkeyScript)（GPL-3.0）中的「抖音优化」用户脚本。
@@ -36,12 +36,12 @@ Fluent 蓝强调色（`#0F6CBD`），跟随系统字体（Win11 自动用 Segoe 
 
 **新手：** 下载 [dist/抖音画质助手.exe](dist/抖音画质助手.exe)，双击运行。
 
-1. 点「浏览…」选中抖音安装目录里的 `douyin.exe`
+1. 点「一键获取位置」自动定位抖音（也可以点「浏览…」手动选中 `douyin.exe`）
 2. 抖音在跑就点红色的「结束抖音进程」
 3. 点「① 一键启用最高画质」
 4. 正常启动抖音看视频
 
-> 抖音装在 `C:\Program Files` 下时需要**右键 EXE → 以管理员身份运行**才能写入补丁。
+> 抖音装在 `C:\Program Files` 下时，写入补丁遇到权限不足会自动请求管理员权限（UAC 确认后继续刚才的操作）。
 
 **开发者：**
 

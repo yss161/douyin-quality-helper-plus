@@ -205,6 +205,41 @@
 
   function GM_download(details, onload, onerror) {
     var d = typeof details === 'string' ? { url: details } : (details || {});
+    var bridge = window.__DY_NATIVE_DOWNLOAD__;
+    if (bridge && typeof bridge.download === 'function' && d.url) {
+      function fail(err) {
+        var e = err || { error: 'unknown error' };
+        if (typeof e === 'string') e = { error: e };
+        if (e.code === 'timeout' && typeof d.ontimeout === 'function') d.ontimeout(e);
+        else if (typeof d.onerror === 'function') d.onerror(e);
+        else if (typeof onerror === 'function') onerror(e);
+      }
+      try {
+        var task = bridge.download({
+          url: d.url,
+          fileName: d.name || '',
+          dir: d.dir || d.folder || '',
+          totalSize: d.totalSize || 0,
+          headers: d.headers || {},
+          onProgress: function (info) {
+            if (info && info.code === 'timeout') { fail(info); return; }
+            if (typeof d.onprogress === 'function') {
+              try { d.onprogress(info); } catch (e) { log('GM_download onprogress error: ' + e); }
+            }
+          },
+          onDone: function (info) {
+            try {
+              if (typeof d.onload === 'function') d.onload(info);
+              else if (typeof onload === 'function') onload(info);
+            } catch (e) { log('GM_download onload error: ' + e); }
+          },
+          onError: fail,
+        });
+        return { abort: function () { try { task.abort(); } catch (e) { } } };
+      } catch (e) {
+        log('native GM_download failed, fallback to anchor: ' + e);
+      }
+    }
     try {
       var a = document.createElement('a');
       a.href = d.url;
@@ -215,9 +250,11 @@
       a.remove();
       if (typeof d.onload === 'function') setTimeout(function () { d.onload({}); }, 0);
       else if (typeof onload === 'function') setTimeout(function () { onload({}); }, 0);
+      return { abort: function () { } };
     } catch (e) {
       if (typeof d.onerror === 'function') d.onerror({ error: String(e) });
       else if (typeof onerror === 'function') onerror({ error: String(e) });
+      return { abort: function () { } };
     }
   }
 
@@ -242,7 +279,7 @@
       version: '1.0.0',
       script: {
         name: '抖音优化',
-        version: '2026.10.23',
+        version: '2026.12.26.2',
         namespace: 'https://github.com/WhiteSevs/TamperMonkeyScript',
         supportURL: 'https://github.com/WhiteSevs/TamperMonkeyScript/issues',
         description: '视频过滤、自定义清晰度、屏蔽弹窗等',

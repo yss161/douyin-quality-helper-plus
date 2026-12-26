@@ -42,15 +42,23 @@
 | 仓库 | <https://github.com/WhiteSevs/TamperMonkeyScript> |
 | 作者 | WhiteSevs |
 | 脚本名 | 抖音优化（`@name`） |
-| 使用的版本 | `2026.10.23` |
+| 使用的版本 | 上游 `2026.10.23`；本仓库本地改动版标记为 `2026.12.24`（便于软件界面区分内置脚本版本） |
 | 许可 | **GPL-3.0-only**（脚本头部 `@license`） |
-| 引用方式 | **原样内嵌**：脚本主体未做任何修改，通过 GM 兼容层运行 |
+| 引用方式 | **内嵌 + 本地小改动**：以上游原文为基础，仅含下文「本地改动」表格列出的几处，通过 GM 兼容层运行 |
 
 文件位置：
 
-- `injector/vendor/douyin-optimize.js` —— 从上游仓库取得、未经改动的脚本原文
+- `injector/vendor/douyin-optimize.js` —— 上游脚本原文 + 下文列出的本地改动
 - `injector/userscript.bundle.js` —— 由 `tools/build-userscript.js` 生成的打包产物
   （GM 兼容层 + 依赖库 + 上面那份脚本）
+
+**本地改动（相对上游 `2026.10.23`）**
+
+| 位置 | 改动 | 原因 |
+|---|---|---|
+| `autoHideBottomControls()` 的 `info` / `controls` 选择器列表（`injector/vendor/douyin-optimize.js`） | 两组各加入 `.xgplayer-recommend-tag` | 底部左侧「共 xx 人推荐」是播放器的独立浮层，不在 `xg-controls.xgplayer-controls` / `.douyin-player-controls` 容器里，上游自动隐藏的选择器漏了它，导致标签常驻 |
+| `supportVideoDownloader()` 的 `showParseInfoDialog()`（`injector/vendor/douyin-optimize.js`） | 解析页面改为直接弹出视频分辨率/图片/音乐下载选项；点击下载立即关闭弹窗；自动尝试备用地址；下载期间在视频画面显示小进度条 | 简化下载流程，并且下载后不再需要手动关闭解析页 |
+| 解析下载设置（`injector/vendor/douyin-optimize.js`） | 新增「默认下载路径」输入项（键 `dy-video-parseVideo-downloadDir`） | 允许指定视频/图片/音乐的保存目录，留空时使用系统下载目录 |
 
 **重要：GPL-3.0**
 
@@ -71,7 +79,7 @@
 
 「抖音优化」脚本原本通过 `@require` 从 CDN 加载下列库。客户端里没有油猴，
 所以本项目把它们落到 `injector/vendor/` 并一起打包。**版本与脚本头部
-`@require` 中标注的一致，代码未做修改。**
+`@require` 中标注的一致**；其中 `pops` 与 `qmsg` 含下表的本地小改动（均与原生全屏下弹窗不可见有关）。
 
 | 库 | 版本 | 许可 | 上游 |
 |---|---|---|---|
@@ -79,6 +87,13 @@
 | `@whitesev/domutils` | 2.0.12 | MIT | <https://www.npmjs.com/package/@whitesev/domutils> |
 | `@whitesev/pops` | 4.2.10 | MIT | <https://www.npmjs.com/package/@whitesev/pops> |
 | `qmsg` | 1.7.3 | MIT | <https://www.npmjs.com/package/qmsg> |
+
+**UMD 库本地改动**
+
+| 文件 / 位置 | 改动 | 原因 |
+|---|---|---|
+| `injector/vendor/pops.umd.js` `popsDOMUtils.appendBody()` | 存在 `document.fullscreenElement` 时把弹窗节点挂进全屏元素而不是 `document.body` | HTML5 原生全屏只渲染 fullscreenElement 子树，挂 body 的解析弹窗/设置面板在全屏下不可见 |
+| `injector/vendor/qmsg.umd.js` 默认配置与根容器查找 | 默认父节点优先取 `document.fullscreenElement`，并在当前父节点下复用 `.qmsg-shadow-container` | 全屏下的成功/失败提示需要挂进全屏元素才能显示 |
 
 对应文件：`injector/vendor/utils.umd.js`、`domutils.umd.js`、`pops.umd.js`、`qmsg.umd.js`
 

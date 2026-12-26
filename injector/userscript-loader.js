@@ -48,6 +48,384 @@
     } catch (e) { return null; }
   }
 
+  // ---------------------------------------------------------------------------
+  // 用户手势桥：Electron 的 Element.requestFullscreen 需要用户手势，
+  // 页面内脚本自己 setTimeout 后 click() 触发的是非可信事件，requestFullscreen 会被拒绝。
+  // webFrame.executeJavaScript(code, true) 会在 Blink 中带 userGesture 执行，
+  // 这里暴露给页面脚本，供「自动进入全屏」调用。
+  // ---------------------------------------------------------------------------
+  function installUserGestureBridge() {
+    if (!nodeRequire || window.__DY_RUN_WITH_USER_GESTURE__) return;
+    var electron = null;
+    var webFrame = null;
+    try { electron = nodeRequire('electron'); webFrame = electron && electron.webFrame; } catch (e) { electron = null; }
+    if (!webFrame || typeof webFrame.executeJavaScript !== 'function') {
+      emit('user-gesture bridge unavailable (webFrame.executeJavaScript missing)');
+      return;
+    }
+    window.__DY_RUN_WITH_USER_GESTURE__ = function (code) {
+      try {
+        return Promise.resolve(webFrame.executeJavaScript(String(code), true));
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    };
+    emit('user-gesture bridge installed');
+  }
+
+  // ---------------------------------------------------------------------------
+  // 播放器实例注册表：抖音的 xgplayer 管理器内置了 devtools hook，只要
+  // window.__PLAYER_DEVTOOLS_HOOK__ 为真，就会把 add/remove 事件发到
+  // window 的 __player_devtools__ 事件里。收集后页面脚本可以直接拿播放器实例
+  // 调 getFullscreen()/requestFullscreen() 作为全屏按钮点击后的兜底。
+  // ---------------------------------------------------------------------------
+  function installPlayerRegistry() {
+    if (!nodeRequire || window.__DY_PLAYER_REGISTRY__) return;
+    var registry = { list: [] };
+    try { window.__DY_PLAYER_REGISTRY__ = registry; } catch (e) { return; }
+    try {
+      if (!window.__PLAYER_DEVTOOLS_HOOK__) window.__PLAYER_DEVTOOLS_HOOK__ = {};
+      window.addEventListener('__player_devtools__', function (ev) {
+        try {
+          var detail = ev && ev.detail;
+          if (!detail || !detail.player) return;
+          var list = registry.list;
+          var idx = list.indexOf(detail.player);
+          if (detail.action === 'remove') {
+            if (idx >= 0) list.splice(idx, 1);
+          } else if (idx < 0) {
+            list.push(detail.player);
+          }
+        } catch (e) { }
+      });
+      emit('player registry installed');
+    } catch (e) {
+      emit('player registry failed: ' + e);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 原生下载桥（给页面里的「抖音优化」脚本用）
+  //
+  // 页面主上下文没有 require，既不能指定保存目录，也拿不到真实下载进度。
+  // 这里利用 preload 闭包里的 Node 能力（http/https + fs）实现流式下载，
+  // 挂到 window.__DY_NATIVE_DOWNLOAD__ 上，由 dy-host.js 的 GM_download 调用。
+  // 支持：自定义目录（留空 = 系统下载目录）、进度回调、取消、自动跟随 302、
+  // 先写 .part 临时文件、完成后重命名，遇到重名自动加 (1)(2)…
+  // ---------------------------------------------------------------------------
+  function installNativeDownloadBridge() {
+    if (!nodeRequire || window.__DY_NATIVE_DOWNLOAD__) return;
+    var fs, path, os, http, https, URLImpl;
+    try {
+      fs = nodeRequire('fs');
+      path = nodeRequire('path');
+      os = nodeRequire('os');
+      http = nodeRequire('http');
+      https = nodeRequire('https');
+      URLImpl = nodeRequire('url').URL;
+    } catch (e) {
+      emit('native download bridge unavailable: ' + e);
+      return;
+    }
+
+    function sanitizeFileName(name) {
+      var n = String(name == null ? '' : name).trim();
+      n = n.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+      n = n.replace(/^\.+/, '_');
+      n = n.replace(/[. ]+$/g, '');
+      if (!n) n = 'douyin-download';
+      if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(n)) n = '_' + n;
+      if (n.length > 180) {
+        var ext = path.extname(n);
+        n = n.slice(0, Math.max(1, 180 - ext.length)) + ext;
+      }
+      return n;
+    }
+
+    function defaultDownloadDir() {
+      try { return path.join(os.homedir(), 'Downloads'); }
+      catch (e) { return ''; }
+    }
+
+    function resolveDownloadDir(dir) {
+      var raw = String(dir == null ? '' : dir).trim().replace(/^["']|["']$/g, '').trim();
+      if (!raw) raw = defaultDownloadDir();
+      if (raw.indexOf('~') === 0) {
+        raw = path.join(os.homedir(), raw.slice(1).replace(/^[\\/]+/, ''));
+      }
+      raw = raw.replace(/%([^%]+)%/g, function (m, key) {
+        try { return process.env[key] || m; } catch (e) { return m; }
+      });
+      if (!path.isAbsolute(raw)) raw = path.resolve(os.homedir(), raw);
+      return raw;
+    }
+
+    function uniquePath(dir, fileName) {
+      var ext = path.extname(fileName);
+      var base = fileName.slice(0, fileName.length - ext.length);
+      var candidate = path.join(dir, fileName);
+      var index = 1;
+      while (fs.existsSync(candidate)) {
+        candidate = path.join(dir, base + ' (' + index + ')' + ext);
+        index++;
+      }
+      return candidate;
+    }
+
+    function buildHeaders(input) {
+      var headers = {
+        'User-Agent': (typeof navigator !== 'undefined' && navigator.userAgent) || 'Mozilla/5.0',
+        'Referer': 'https://www.douyin.com/',
+        'Accept': '*/*',
+        'Accept-Encoding': 'identity',
+      };
+      try {
+        if (typeof document !== 'undefined' && document.cookie) headers['Cookie'] = document.cookie;
+      } catch (e) { }
+      if (input && typeof input === 'object') {
+        for (var k in input) {
+          if (!Object.prototype.hasOwnProperty.call(input, k) || input[k] == null) continue;
+          for (var h in headers) {
+            if (h.toLowerCase() === String(k).toLowerCase()) delete headers[h];
+          }
+          headers[k] = String(input[k]);
+        }
+      }
+      return headers;
+    }
+
+    function nativeDownload(options) {
+      var opts = options || {};
+      var url = String(opts.url || '');
+      var fileName = sanitizeFileName(opts.fileName || opts.name || 'douyin-download');
+      var dir;
+      try {
+        dir = resolveDownloadDir(opts.dir);
+        fs.mkdirSync(dir, { recursive: true });
+      } catch (e) {
+        var mkErr = '无法创建下载目录：' + (e && e.message ? e.message : e);
+        emit('[native-download] ' + mkErr + ' dir=' + dir);
+        setTimeout(function () {
+          try { if (typeof opts.onError === 'function') opts.onError({ error: mkErr, code: 'mkdir' }); } catch (x) { }
+        }, 0);
+        return { abort: function () { } };
+      }
+
+      var finalPath = uniquePath(dir, fileName);
+      var tempPath = path.join(dir, '.' + path.basename(finalPath) + '.' + process.pid + '.' + Date.now() + '.part');
+      var aborted = false;
+      var finished = false;
+      var currentReq = null;
+      var currentRes = null;
+      var writeStream = null;
+      var loaded = 0;
+      var total = Number(opts.totalSize) > 0 ? Number(opts.totalSize) : 0;
+      var lastEmit = 0;
+
+      function cleanupTemp() {
+        try { if (writeStream) { writeStream.destroy(); writeStream = null; } } catch (e) { }
+        try { if (tempPath && fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch (e) { }
+      }
+
+      function finishError(message, code) {
+        if (finished || aborted) return;
+        finished = true;
+        try { if (currentRes) currentRes.destroy(); } catch (e) { }
+        try { if (currentReq) currentReq.destroy(); } catch (e) { }
+        cleanupTemp();
+        emit('[native-download] failed ' + fileName + ': ' + message);
+        try { if (typeof opts.onError === 'function') opts.onError({ error: message, code: code || 'error' }); } catch (e) { }
+      }
+
+      function reportProgress(force) {
+        if (typeof opts.onProgress !== 'function') return;
+        var percent = total > 0 ? Math.min(100, (loaded / total) * 100) : -1;
+        try {
+          opts.onProgress({
+            loaded: loaded,
+            total: total || 0,
+            percent: percent,
+            done: !!force,
+          });
+        } catch (e) { }
+      }
+
+      function request(targetUrl, redirectsLeft) {
+        if (aborted || finished) return;
+        var parsed;
+        try { parsed = new URLImpl(targetUrl); }
+        catch (e) { return finishError('无效的下载地址', 'url'); }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return finishError('不支持的下载协议：' + parsed.protocol, 'protocol');
+        }
+        var lib = parsed.protocol === 'https:' ? https : http;
+        var req;
+        try {
+          req = lib.request(parsed, { method: 'GET', headers: buildHeaders(opts.headers) }, function (res) {
+            if (aborted || finished) { try { res.resume(); } catch (e) { } return; }
+            var status = res.statusCode || 0;
+            if (status >= 300 && status < 400 && res.headers.location && redirectsLeft > 0) {
+              res.resume();
+              var next;
+              try { next = new URLImpl(res.headers.location, parsed).toString(); }
+              catch (e) { return finishError('重定向地址无效', 'url'); }
+              return request(next, redirectsLeft - 1);
+            }
+            if (status !== 200 && status !== 206) {
+              res.resume();
+              return finishError('HTTP ' + status, 'http');
+            }
+            currentRes = res;
+            var len = Number(res.headers['content-length']);
+            if (isFinite(len) && len > 0) total = len;
+            loaded = 0;
+            writeStream = fs.createWriteStream(tempPath);
+            var drainHooked = false;
+            writeStream.on('error', function (err) {
+              finishError('写入文件失败：' + (err && err.message ? err.message : err), 'write');
+            });
+            writeStream.on('finish', function () {
+              if (finished || aborted) return;
+              fs.rename(tempPath, finalPath, function (err) {
+                if (aborted) { cleanupTemp(); return; }
+                if (err) return finishError('保存文件失败：' + (err && err.message ? err.message : err), 'rename');
+                finished = true;
+                reportProgress(true);
+                emit('[native-download] saved ' + finalPath + ' (' + loaded + ' bytes)');
+                try {
+                  if (typeof opts.onDone === 'function') {
+                    opts.onDone({ path: finalPath, fileName: path.basename(finalPath), size: loaded, url: targetUrl });
+                  }
+                } catch (e) { }
+              });
+            });
+            res.on('error', function (err) {
+              if (aborted) return;
+              finishError('下载连接出错：' + (err && err.message ? err.message : err), 'network');
+            });
+            res.on('close', function () {
+              if (!aborted && !finished && !res.complete) finishError('下载连接已中断', 'network');
+            });
+            res.on('data', function (chunk) {
+              if (aborted || finished || !writeStream) return;
+              loaded += chunk.length;
+              var ok = writeStream.write(chunk);
+              if (!ok) res.pause();
+              if (!drainHooked) {
+                drainHooked = true;
+                writeStream.on('drain', function () {
+                  try { res.resume(); } catch (e) { }
+                });
+              }
+              var now = Date.now();
+              if (now - lastEmit > 80 || (total > 0 && loaded >= total)) {
+                lastEmit = now;
+                reportProgress(false);
+              }
+            });
+            res.on('end', function () {
+              if (aborted || finished) return;
+              reportProgress(true);
+              try { if (writeStream) writeStream.end(); } catch (e) { }
+            });
+          });
+        } catch (e) {
+          return finishError(String(e && e.message ? e.message : e), 'request');
+        }
+        currentReq = req;
+        req.setTimeout(60000, function () {
+          try { req.destroy(new Error('请求超时')); } catch (e) { }
+        });
+        req.on('error', function (err) {
+          if (aborted) return;
+          finishError((err && err.message) || '请求失败', 'network');
+        });
+        req.end();
+      }
+
+      function abort() {
+        if (aborted || finished) return;
+        aborted = true;
+        try { if (currentRes) currentRes.destroy(); } catch (e) { }
+        try { if (currentReq) currentReq.destroy(); } catch (e) { }
+        cleanupTemp();
+        emit('[native-download] aborted ' + fileName);
+      }
+
+      if (!url) {
+        setTimeout(function () {
+          finishError('缺少下载地址', 'url');
+        }, 0);
+      } else {
+        reportProgress(false);
+        request(url, 6);
+      }
+      return { abort: abort };
+    }
+
+    function openDownloadFolder(target) {
+        try {
+          var cp = nodeRequire('child_process');
+          var raw = String(target == null ? '' : target).trim().replace(/^["']|["']$/g, '').trim();
+          var filePath = '';
+          var dirPath = '';
+          if (raw) {
+            if (fs.existsSync(raw)) {
+              try {
+                if (fs.statSync(raw).isDirectory()) dirPath = raw;
+                else { filePath = raw; dirPath = path.dirname(raw); }
+              } catch (e) { dirPath = raw; }
+            } else if (path.extname(raw)) {
+              // 文件已不在原位时退回到它的父目录
+              dirPath = path.dirname(raw);
+            } else {
+              dirPath = raw;
+            }
+          }
+          if (!dirPath) dirPath = defaultDownloadDir();
+          if (!dirPath) return false;
+          try { if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true }); } catch (e) { }
+          var spawnOpts = { detached: true, stdio: 'ignore' };
+          if (process.platform === 'win32') {
+            if (filePath && fs.existsSync(filePath)) {
+              cp.spawn('explorer.exe', ['/select,', filePath], spawnOpts).unref();
+            } else {
+              cp.spawn('explorer.exe', [dirPath], spawnOpts).unref();
+            }
+          } else if (process.platform === 'darwin') {
+            cp.spawn('open', filePath ? ['-R', filePath] : [dirPath], spawnOpts).unref();
+          } else {
+            cp.spawn('xdg-open', [dirPath], spawnOpts).unref();
+          }
+          emit('[native-download] open folder ' + (filePath || dirPath));
+          return true;
+        } catch (e) {
+          emit('[native-download] open folder failed: ' + e);
+          return false;
+        }
+      }
+
+      try {
+      window.__DY_NATIVE_DOWNLOAD__ = {
+        available: true,
+        version: 3,
+        download: nativeDownload,
+        openFolder: openDownloadFolder,
+        getDefaultDir: defaultDownloadDir,
+        resolveDir: function (dir) {
+          try {
+            var d = resolveDownloadDir(dir);
+            fs.mkdirSync(d, { recursive: true });
+            return d;
+          } catch (e) { return ''; }
+        },
+      };
+      emit('native download bridge installed (node ' + (typeof process !== 'undefined' && process.versions ? process.versions.node : '?') + ')');
+    } catch (e) {
+      emit('install native download bridge failed: ' + e);
+    }
+  }
+
   // 默认两个都开：老安装没有这个文件，行为必须和以前一样
   var flags = { scripts: true, quality: true };
 
@@ -241,6 +619,9 @@
     attempt();
   }
 
+  try { installNativeDownloadBridge(); } catch (e) { emit('native bridge boot error: ' + e); }
+  try { installUserGestureBridge(); } catch (e) { emit('user-gesture bridge boot error: ' + e); }
+  try { installPlayerRegistry(); } catch (e) { emit('player registry boot error: ' + e); }
   installFlagsApi();
   try { runScripts(); } catch (e) { emit('boot error: ' + e); }
 })();

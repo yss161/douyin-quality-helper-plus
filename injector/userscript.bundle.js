@@ -4,11 +4,11 @@
  * 内容：GM 兼容层 + 左侧栏设置入口 + UMD 依赖 + 原版用户脚本
  * 重新生成：node tools/build-userscript.js
  *
- * 版本：20261028031301（装载器据此判断内外部脚本谁更新）
+ * 版本：20261226124102（装载器据此判断内外部脚本谁更新）
  * =========================================================================*/
 ;(function () {
   var __dyBundleStart = Date.now();
-  try { window.__DY_BUNDLE_VERSION__ = 20261028031301; } catch (e) {}
+  try { window.__DY_BUNDLE_VERSION__ = 20261226124102; } catch (e) {}
 
 /* ==== dy-host ==== */
 /* ============================================================================
@@ -218,6 +218,41 @@
 
   function GM_download(details, onload, onerror) {
     var d = typeof details === 'string' ? { url: details } : (details || {});
+    var bridge = window.__DY_NATIVE_DOWNLOAD__;
+    if (bridge && typeof bridge.download === 'function' && d.url) {
+      function fail(err) {
+        var e = err || { error: 'unknown error' };
+        if (typeof e === 'string') e = { error: e };
+        if (e.code === 'timeout' && typeof d.ontimeout === 'function') d.ontimeout(e);
+        else if (typeof d.onerror === 'function') d.onerror(e);
+        else if (typeof onerror === 'function') onerror(e);
+      }
+      try {
+        var task = bridge.download({
+          url: d.url,
+          fileName: d.name || '',
+          dir: d.dir || d.folder || '',
+          totalSize: d.totalSize || 0,
+          headers: d.headers || {},
+          onProgress: function (info) {
+            if (info && info.code === 'timeout') { fail(info); return; }
+            if (typeof d.onprogress === 'function') {
+              try { d.onprogress(info); } catch (e) { log('GM_download onprogress error: ' + e); }
+            }
+          },
+          onDone: function (info) {
+            try {
+              if (typeof d.onload === 'function') d.onload(info);
+              else if (typeof onload === 'function') onload(info);
+            } catch (e) { log('GM_download onload error: ' + e); }
+          },
+          onError: fail,
+        });
+        return { abort: function () { try { task.abort(); } catch (e) { } } };
+      } catch (e) {
+        log('native GM_download failed, fallback to anchor: ' + e);
+      }
+    }
     try {
       var a = document.createElement('a');
       a.href = d.url;
@@ -228,9 +263,11 @@
       a.remove();
       if (typeof d.onload === 'function') setTimeout(function () { d.onload({}); }, 0);
       else if (typeof onload === 'function') setTimeout(function () { onload({}); }, 0);
+      return { abort: function () { } };
     } catch (e) {
       if (typeof d.onerror === 'function') d.onerror({ error: String(e) });
       else if (typeof onerror === 'function') onerror({ error: String(e) });
+      return { abort: function () { } };
     }
   }
 
@@ -255,7 +292,7 @@
       version: '1.0.0',
       script: {
         name: '抖音优化',
-        version: '2026.10.23',
+        version: '2026.12.26.2',
         namespace: 'https://github.com/WhiteSevs/TamperMonkeyScript',
         supportURL: 'https://github.com/WhiteSevs/TamperMonkeyScript/issues',
         description: '视频过滤、自定义清晰度、屏蔽弹窗等',
@@ -16480,11 +16517,19 @@
        * @param $ele
        */
       appendBody($ele) {
-          if (PopsCore.document.body) {
-              PopsCore.document.body.appendChild($ele);
+          // 本地修改：HTML5 原生全屏只渲染 document.fullscreenElement 子树，
+          // 挂到 document.body 的弹窗/菜单在全屏下完全不可见，这里优先挂进全屏元素。
+          const doc = PopsCore.document;
+          const $fullscreen = doc.fullscreenElement;
+          if ($fullscreen && $fullscreen.tagName !== "VIDEO" && $fullscreen.tagName !== "AUDIO") {
+              $fullscreen.appendChild($ele);
+              return;
+          }
+          if (doc.body) {
+              doc.body.appendChild($ele);
           }
           else {
-              PopsCore.document.documentElement.appendChild($ele);
+              doc.documentElement.appendChild($ele);
           }
       }
       /**
@@ -28210,7 +28255,8 @@
         /** 实例配置的默认值 */
         get config() {
             return {
-                parent: document.body || document.documentElement,
+                // 本地修改：全屏时把提示挂进 fullscreenElement，否则原生全屏下看不到
+                parent: (typeof document !== "undefined" && document.fullscreenElement) || document.body || document.documentElement,
                 useShadowRoot: true,
                 shadowRootMode: "open",
                 animation: true,
@@ -28735,7 +28781,16 @@
             let $shadowRoot;
             /** 容器包裹的元素 */
             let $wrapper;
-            $shadowContainer = document.querySelector(".qmsg-shadow-container");
+            // 本地修改：只在当前父容器里找已有的 qmsg 根节点，避免复用到挂在 body 上、
+            // 全屏时不可见的旧节点。
+            const $qmsgParent = this.setting.parent || document.body || document.documentElement;
+            const $existingQmsgContainers = document.querySelectorAll(".qmsg-shadow-container");
+            for (const $existing of $existingQmsgContainers) {
+                if ($existing.parentElement === $qmsgParent) {
+                    $shadowContainer = $existing;
+                    break;
+                }
+            }
             $shadowRoot = this.setting.useShadowRoot ? $shadowContainer?.shadowRoot : $shadowContainer;
             if (!$shadowContainer) {
                 // 页面中不存在ShadowRoot容器元素
@@ -28760,7 +28815,7 @@
                     QmsgUtils.setSafeHTML(__$ownStyle__, this.setting.style);
                     $contentContainer.insertAdjacentElement("afterend", __$ownStyle__);
                 }
-                this.setting.parent.appendChild($shadowContainer);
+                $qmsgParent.appendChild($shadowContainer);
             }
             if ($shadowRoot == null) {
                 throw new TypeError("QmsgInst " + QmsgDefaultConfig.PLUGIN_NAME + " $shadowRoot is null");
@@ -29010,7 +29065,9 @@
         const settingStr = QmsgUtils.toStr(setting);
         // 寻找已生成的实例是否存在配置相同的
         let qmsgItemInfo = QmsgInstStorage.insInfoList.find((item) => {
-            return item.configStr === optionStr && item.inst.settingStr === settingStr;
+            // 本地修改：父容器不同（例如全屏元素与 body）时不要复用旧实例，
+            // 否则全屏下会复用到挂在 body 上、不可见的提示。
+            return item.configStr === optionStr && item.inst.settingStr === settingStr && item.inst.setting.parent === setting.parent;
         });
         let qmsgInst = qmsgItemInfo?.inst;
         if (qmsgInst == null) {
@@ -29543,14 +29600,14 @@
 /* ====== LIVE-SHARE-CLEAN-END ====== */
 
 /* ====== SCRIPT-BEGIN ====== */
-window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","description":"视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等","author":"WhiteSevs","namespace":"https://github.com/WhiteSevs/TamperMonkeyScript","match":["*://*.douyin.com/*","*://*.iesdouyin.com/*"],"exclude":["*://creator.douyin.com/*"],"require":["https://fastly.jsdelivr.net/gh/WhiteSevs/TamperMonkeyScript@86be74b83fca4fa47521cded28377b35e1d7d2ac/lib/CoverUMD/index.js","https://fastly.jsdelivr.net/npm/@whitesev/utils@2.15.2/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/domutils@2.0.12/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/pops@4.2.10/dist/index.umd.js","https://fastly.jsdelivr.net/npm/qmsg@1.7.3/dist/index.umd.js"]};
+window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.2","description":"视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等","author":"WhiteSevs","namespace":"https://github.com/WhiteSevs/TamperMonkeyScript","match":["*://*.douyin.com/*","*://*.iesdouyin.com/*"],"exclude":["*://creator.douyin.com/*"],"require":["https://fastly.jsdelivr.net/gh/WhiteSevs/TamperMonkeyScript@86be74b83fca4fa47521cded28377b35e1d7d2ac/lib/CoverUMD/index.js","https://fastly.jsdelivr.net/npm/@whitesev/utils@2.15.2/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/domutils@2.0.12/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/pops@4.2.10/dist/index.umd.js","https://fastly.jsdelivr.net/npm/qmsg@1.7.3/dist/index.umd.js"]};
 (function () {
   var __run = function () {
     try {
       // ==UserScript==
       // @name         抖音优化
       // @namespace    https://github.com/WhiteSevs/TamperMonkeyScript
-      // @version      2026.10.23
+      // @version      2026.12.26.2
       // @author       WhiteSevs
       // @description  视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等
       // @license      GPL-3.0-only
@@ -39035,6 +39092,1133 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
             };
           },
         };
+        var DouYinAutoFullScreen = {
+          runId: 0,
+          waiting: false,
+          watcherInstalled: false,
+          suppressUntil: 0,
+          reenterTimer: null,
+          reenterAttempts: [],
+          autoLog(level, message) {
+            try {
+              if (typeof log[level] === "function") log[level](message);
+              else log.info(message);
+            } catch (e) {}
+            try {
+              if (typeof window.__dyForceLog === "function") window.__dyForceLog(`[auto-fullscreen] ${message}`);
+            } catch (e) {}
+          },
+          isPreloadLivingPage() {
+            try {
+              return location.hostname === "live.douyin.com" && location.pathname.indexOf("/preload-living") === 0;
+            } catch (e) {
+              return false;
+            }
+          },
+          isAutoFullScreenEnabled() {
+            try {
+              if (this.isPreloadLivingPage()) return false;
+              if (DouYinRouter.isLive()) return Boolean(Panel.getValue("live-autoEnterElementFullScreen"));
+              if (DouYinRouter.isSearch()) {
+                const mainValue = Panel.getValue("autoEnterElementFullScreen");
+                const childValue = Panel.getValue("search-autoEnterElementFullScreen");
+                if (mainValue) {
+                  if (childValue == 1) return true;
+                  if (childValue == 0) return false;
+                }
+                return Boolean(mainValue);
+              }
+              if (DouYinRouter.isIndex()) return Boolean(Panel.getValue("autoEnterElementFullScreen"));
+              return false;
+            } catch (e) {
+              return false;
+            }
+          },
+          describeFullscreenElement() {
+            try {
+              const el = document.fullscreenElement || document.webkitFullscreenElement;
+              if (!el) return "null";
+              const tag = (el.tagName || "").toLowerCase();
+              const id = el.id ? "#" + el.id : "";
+              const cls =
+                typeof el.className === "string" && el.className
+                  ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
+                  : "";
+              return `<${tag}${id}${cls}>`;
+            } catch (e) {
+              return "?";
+            }
+          },
+          isAnyFullscreen() {
+            try {
+              return Boolean(document.fullscreenElement || document.webkitFullscreenElement) || this.isWindowFullScreen();
+            } catch (e) {
+              return false;
+            }
+          },
+          getActiveVideoElement() {
+            try {
+              const videos = Array.from(document.querySelectorAll("video"));
+              let best = null;
+              let bestScore = -1;
+              const cx = window.innerWidth / 2;
+              const cy = window.innerHeight / 2;
+              for (let i = 0; i < videos.length; i++) {
+                const v = videos[i];
+                const r = v.getBoundingClientRect();
+                if (r.width < 80 || r.height < 80) continue;
+                const visW = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
+                const visH = Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
+                const area = visW * visH;
+                if (area <= 0) continue;
+                const containsCenter = cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+                const playing = !v.paused && !v.ended && v.readyState > 0;
+                const score = area + (containsCenter ? 1e9 : 0) + (playing ? 5e8 : 0);
+                if (score > bestScore) {
+                  bestScore = score;
+                  best = v;
+                }
+              }
+              return best;
+            } catch (e) {
+              return null;
+            }
+          },
+          getActiveVideoSignature() {
+            const v = this.getActiveVideoElement();
+            if (!v) return "";
+            try {
+              const src = v.currentSrc || v.src || "";
+              return `${src}|${v.videoWidth || 0}x${v.videoHeight || 0}`;
+            } catch (e) {
+              return "";
+            }
+          },
+          isVideoPlaybackReady(video) {
+            try {
+              if (!video || !video.isConnected) return false;
+              const r = video.getBoundingClientRect();
+              if (r.width < 80 || r.height < 80) return false;
+              if (video.paused || video.ended) return false;
+              if (video.readyState < 2) return false;
+              if (!(video.currentTime > 0)) return false;
+              if (!(video.videoWidth > 0 && video.videoHeight > 0)) return false;
+              return true;
+            } catch (e) {
+              return false;
+            }
+          },
+          describePlayerFullscreenTarget(isLive, root) {
+            try {
+              const player = this.getActivePlayer(isLive, root, true);
+              if (!player) return "no-player";
+              const target = player.config && player.config.fullscreenTarget;
+              if (!target) return "no-target";
+              if (target === document.documentElement) return "html";
+              if (target === document.body) return "body";
+              if (typeof target === "string") return `selector:${target}`;
+              if (target && target.nodeType === 1) {
+                const tag = (target.tagName || "").toLowerCase();
+                const id = target.id ? "#" + target.id : "";
+                const cls =
+                  typeof target.className === "string" && target.className
+                    ? "." + target.className.trim().split(/\s+/).slice(0, 2).join(".")
+                    : "";
+                return `${tag}${id}${cls}:${target.isConnected ? "conn" : "gone"}`;
+              }
+              return String(target);
+            } catch (e) {
+              return "err";
+            }
+          },
+          recordFullscreenEnterState() {
+            try {
+              if (this.fsBaselineTimer) {
+                clearTimeout(this.fsBaselineTimer);
+                this.fsBaselineTimer = null;
+              }
+              const el = document.fullscreenElement || document.webkitFullscreenElement;
+              const isLive = DouYinRouter.isLive();
+              this.fsEnteredEl = el;
+              this.fsEnteredIsLive = isLive;
+              this.fsEnteredRoot = this.getActiveRoot(isLive);
+              this.fsEnteredVideo = this.getActiveVideoElement();
+              this.fsEnteredVideoSig = this.getActiveVideoSignature();
+              this.fsEnteredAt = Date.now();
+            } catch (e) {}
+          },
+          refreshFsBaseline(reason) {
+            try {
+              const el = document.fullscreenElement || document.webkitFullscreenElement;
+              if (!el) return;
+              const isLive = DouYinRouter.isLive();
+              const root = this.getActiveRoot(isLive);
+              const video = this.getActiveVideoElement();
+              const sig = this.getActiveVideoSignature();
+              const changed = Boolean(
+                (root && this.fsEnteredRoot && root !== this.fsEnteredRoot) ||
+                  (video && this.fsEnteredVideo && video !== this.fsEnteredVideo) ||
+                  (sig && this.fsEnteredVideoSig && sig !== this.fsEnteredVideoSig)
+              );
+              if (root) this.fsEnteredRoot = root;
+              if (video) this.fsEnteredVideo = video;
+              if (sig) this.fsEnteredVideoSig = sig;
+              this.fsEnteredIsLive = isLive;
+              if (el.isConnected) this.fsEnteredEl = el;
+              this.lastNavigateAt = 0;
+              if (changed) {
+                this.autoLog("info", `全屏内切换内容完成（${reason}），已刷新全屏基线`);
+              }
+            } catch (e) {}
+          },
+          scheduleFsBaselineRefresh() {
+            if (this.fsBaselineTimer) clearTimeout(this.fsBaselineTimer);
+            this.fsBaselineTimer = setTimeout(() => {
+              this.fsBaselineTimer = null;
+              this.refreshFsBaseline("导航后");
+            }, 900);
+          },
+          installWatcher() {
+            if (this.watcherInstalled) return;
+            this.watcherInstalled = true;
+            const onFullscreenChange = () => {
+              try {
+                const el = document.fullscreenElement || document.webkitFullscreenElement;
+                if (el) {
+                  this.recordFullscreenEnterState();
+                  this.autoLog("info", `已进入全屏：${this.describeFullscreenElement()}`);
+                  setTimeout(() => {
+                    try {
+                      if (this.isAnyFullscreen()) this.reenterAttempts = [];
+                    } catch (e) {}
+                  }, 5000);
+                  return;
+                }
+                if (this.fsBaselineTimer) {
+                  clearTimeout(this.fsBaselineTimer);
+                  this.fsBaselineTimer = null;
+                }
+                const manual = Date.now() < this.suppressUntil;
+                if (manual) {
+                  this.autoLog("info", "全屏已退出（用户刚点击退出全屏按钮），不自动重进");
+                  return;
+                }
+                const isLiveNow = DouYinRouter.isLive();
+                const rootNow = this.getActiveRoot(isLiveNow);
+                const videoNow = this.getActiveVideoElement();
+                const sigNow = this.getActiveVideoSignature();
+                const elDisconnected = Boolean(this.fsEnteredEl && !this.fsEnteredEl.isConnected);
+                const rootChanged = Boolean(this.fsEnteredRoot && rootNow && this.fsEnteredRoot !== rootNow);
+                const videoChanged = Boolean(this.fsEnteredVideo && videoNow && this.fsEnteredVideo !== videoNow);
+                const sigChanged = Boolean(this.fsEnteredVideoSig && sigNow && this.fsEnteredVideoSig !== sigNow);
+                const liveModeChanged = this.fsEnteredIsLive !== isLiveNow;
+                const recentNav = Date.now() - (this.lastNavigateAt || 0) < 1500;
+                const inStartup = Date.now() < (this.startupGuardUntil || 0);
+                const pageDriven =
+                  elDisconnected || rootChanged || videoChanged || sigChanged || liveModeChanged || recentNav;
+                this.autoLog(
+                  "info",
+                  `全屏已退出（elDisconnected=${elDisconnected} rootChanged=${rootChanged} videoChanged=${videoChanged} sigChanged=${sigChanged} liveModeChanged=${liveModeChanged} recentNav=${recentNav} inStartup=${inStartup}）`
+                );
+                if (!pageDriven) {
+                  this.autoLog("info", "全屏退出且非页面切换/启动 DOM 变化引起，视为用户主动退出（如 Esc），不自动重进");
+                  return;
+                }
+                this.scheduleReenter("全屏被页面或切换视频中断");
+              } catch (e) {}
+            };
+            try {
+              document.addEventListener("fullscreenchange", onFullscreenChange, true);
+              document.addEventListener("webkitfullscreenchange", onFullscreenChange, true);
+              const markNav = () => {
+                this.lastNavigateAt = Date.now();
+                this.scheduleFsBaselineRefresh();
+              };
+              window.addEventListener("wheel", markNav, { capture: true, passive: true });
+              window.addEventListener("touchmove", markNav, { capture: true, passive: true });
+              window.addEventListener(
+                "keydown",
+                (ev) => {
+                  try {
+                    const key = (ev && ev.key) || "";
+                    const code = (ev && ev.code) || "";
+                    if (key === "Escape" || code === "Escape" || (ev && ev.keyCode === 27)) {
+                      const fsActive = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+                      this.suppressUntil = Date.now() + 2500;
+                      this.autoLog(
+                        "info",
+                        `检测到 Esc 按键（退出时全屏状态=${fsActive ? "是" : "已退出"}），2.5 秒内不自动重进`
+                      );
+                      return;
+                    }
+                    if (
+                      key === "ArrowDown" ||
+                      key === "ArrowUp" ||
+                      key === "PageDown" ||
+                      key === "PageUp" ||
+                      key === " " ||
+                      code === "ArrowDown" ||
+                      code === "ArrowUp"
+                    ) {
+                      markNav();
+                    }
+                  } catch (e) {}
+                },
+                true
+              );
+              document.addEventListener(
+                "click",
+                (ev) => {
+                  try {
+                    if (window.__DY_AUTO_FS_INTERNAL__) return;
+                    const target = ev && ev.target;
+                    if (!target || typeof target.closest !== "function") return;
+                    if (!(document.fullscreenElement || document.webkitFullscreenElement)) return;
+                    const btn = target.closest(
+                      ".xgplayer-fullscreen, .douyin-player-fullscreen, [aria-label*='全屏'], [title*='全屏']"
+                    );
+                    if (!btn) return;
+                    this.suppressUntil = Date.now() + 2500;
+                    this.autoLog("info", "检测到用户点击全屏按钮退出全屏，2.5 秒内不自动重进");
+                  } catch (e) {}
+                },
+                true
+              );
+            } catch (e) {}
+          },
+          scheduleReenter(reason) {
+            if (this.reenterTimer || this.waiting) return;
+            if (Date.now() < this.suppressUntil) return;
+            this.reenterTimer = setTimeout(() => {
+              this.reenterTimer = null;
+              this.tryReenter(reason);
+            }, 400);
+          },
+          tryReenter(reason) {
+            try {
+              if (this.isPreloadLivingPage()) return;
+              if (Date.now() < this.suppressUntil) return;
+              if (!this.isAutoFullScreenEnabled()) return;
+              if (this.isAnyFullscreen() || this.waiting) return;
+              if (document.hidden) return;
+              const now = Date.now();
+              this.reenterAttempts = (this.reenterAttempts || []).filter((t) => now - t < 15000);
+              if (this.reenterAttempts.length >= 4) {
+                this.autoLog("warn", "15 秒内已尝试重进全屏 4 次，暂停自动重试");
+                return;
+              }
+              this.reenterAttempts.push(now);
+              this.autoLog("info", `自动重进全屏（${reason}）`);
+              this.enter({ isReenter: true });
+            } catch (e) {}
+          },
+          isVisible($el) {
+            if (!$el || !$el.isConnected) return false;
+            try {
+              const style = window.getComputedStyle($el);
+              if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
+              let parent = $el;
+              for (let i = 0; i < 5 && parent; i++, parent = parent.parentElement) {
+                const parentStyle = window.getComputedStyle(parent);
+                if (parentStyle.display === "none" || parentStyle.visibility === "hidden") return false;
+              }
+              const rect = $el.getBoundingClientRect();
+              return rect.width > 0 && rect.height > 0;
+            } catch (e) {
+              return false;
+            }
+          },
+          isInViewport($el) {
+            try {
+              if (!$el || !$el.isConnected) return false;
+              const rect = $el.getBoundingClientRect();
+              if (rect.width <= 0 || rect.height <= 0) return false;
+              const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+              const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+              return rect.bottom > 0 && rect.right > 0 && rect.top < vh && rect.left < vw;
+            } catch (e) {
+              return false;
+            }
+          },
+          pickBestButton(list) {
+            if (!list || !list.length) return null;
+            const uniqueList = Array.from(new Set(list));
+            let best = null;
+            let bestScore = -1;
+            for (const el of uniqueList) {
+              if (!this.isVisible(el)) continue;
+              let score = 1;
+              try {
+                if (this.isInViewport(el)) score += 100;
+                if (el.closest('[data-e2e="feed-active-video"]')) score += 150;
+                const player = el.closest(
+                  '.xgplayer, .douyin-player, .playerContainer, .basePlayerContainer, [data-e2e="feed-active-video"], [id^="living_player_container"], [id^="living_room_player_container"]'
+                );
+                if (player) {
+                  if (this.isInViewport(player)) score += 20;
+                  const video = player.querySelector("video");
+                  if (video && !video.paused && !video.ended) score += 60;
+                  if (player.querySelector(".xgplayer-is-active, .xgplayer-playing, .douyin-player-playing")) score += 30;
+                }
+              } catch (e) {}
+              if (score > bestScore) {
+                bestScore = score;
+                best = el;
+              }
+            }
+            if (best) return best;
+            // 没有可见按钮时，优先取正在播放的视频对应的按钮
+            for (const el of uniqueList) {
+              try {
+                const player = el.closest(".xgplayer, .douyin-player, .playerContainer, .basePlayerContainer");
+                const video = player && player.querySelector("video");
+                if (video && !video.paused && !video.ended) return el;
+              } catch (e) {}
+            }
+            return uniqueList[0] || null;
+          },
+          describeButton($el) {
+            if (!$el) return "null";
+            try {
+              const tag = ($el.tagName || "").toLowerCase();
+              const cls = $el.getAttribute("class") || "";
+              const e2e = $el.getAttribute("data-e2e") || "";
+              const aria = $el.getAttribute("aria-label") || $el.getAttribute("title") || "";
+              return `<${tag}${e2e ? ` data-e2e="${e2e}"` : ""}${cls ? ` class="${cls}"` : ""}${aria ? ` aria-label="${aria}"` : ""}>`;
+            } catch (e) {
+              return String($el);
+            }
+          },
+          isWebSiteFullscreenButton($el) {
+            if (!$el) return false;
+            try {
+              const cls = $el.getAttribute("class") || "";
+              const e2e = $el.getAttribute("data-e2e") || "";
+              const aria = `${$el.getAttribute("aria-label") || ""} ${$el.getAttribute("title") || ""}`;
+              if (/page[-_]?full[-_]?screen/i.test(`${cls} ${e2e} ${aria}`)) return true;
+              const websiteAncestor = $el.closest(
+                '[data-e2e="xgplayer-page-full-screen"], .xgplayer-page-fullscreen, .douyin-player-page-full-screen, [class*="page-full-screen"], [class*="page-fullscreen"]'
+              );
+              if (websiteAncestor) return true;
+              const text = ($el.textContent || "").replace(/\s+/g, "");
+              return text.includes("网页全屏") || aria.includes("网页全屏");
+            } catch (e) {
+              return false;
+            }
+          },
+          getActiveRoot(isLive) {
+            if (isLive) {
+              const liveRoots = Array.from(
+                document.querySelectorAll('[id^="living_player_container"], [id^="living_room_player_container"], [data-e2e="feed-live"]')
+              );
+              for (const el of liveRoots) {
+                if (this.isVisible(el) && this.isInViewport(el)) return el;
+              }
+              for (const el of liveRoots) {
+                if (this.isVisible(el)) return el;
+              }
+              return liveRoots[0] || document.querySelector(".douyin-player") || document;
+            }
+            const activeNodes = Array.from(document.querySelectorAll('[data-e2e="feed-active-video"]'));
+            for (const el of activeNodes) {
+              if (this.isVisible(el) && this.isInViewport(el)) return el;
+            }
+            const playerRoots = Array.from(
+              document.querySelectorAll(".basePlayerContainer, #slideMode, #sliderVideo, .search-result-card")
+            );
+            for (const el of playerRoots) {
+              if (this.isVisible(el) && this.isInViewport(el)) {
+                if (el.querySelector("video, .xgplayer, .douyin-player")) return el;
+              }
+            }
+            for (const el of activeNodes) {
+              if (this.isVisible(el)) return el;
+            }
+            return document.querySelector("#sliderVideo, #slideMode") || document;
+          },
+          isWindowFullScreen() {
+            try {
+              if (document.fullscreenElement || document.webkitFullscreenElement) return true;
+              const screenWidth = window.screen && window.screen.width ? window.screen.width : 0;
+              const screenHeight = window.screen && window.screen.height ? window.screen.height : 0;
+              if (!screenWidth || !screenHeight) return false;
+              const tolerance = 8;
+              return (
+                window.outerWidth >= screenWidth - tolerance &&
+                window.outerHeight >= screenHeight - tolerance &&
+                window.innerWidth >= screenWidth - tolerance &&
+                window.innerHeight >= screenHeight - tolerance
+              );
+            } catch (e) {
+              return false;
+            }
+          },
+          isPlayerFullScreen(isLive, root) {
+            try {
+              if (document.fullscreenElement || document.webkitFullscreenElement) return true;
+              const searchRoot = root || document;
+              if (isLive) {
+                const quitList = Array.from(document.querySelectorAll(DouYinElement.liveQuitFullScreen()));
+                const enterList = Array.from(document.querySelectorAll(DouYinElement.liveFullScreen()));
+                const hasVisibleQuit = quitList.some((el) => this.isVisible(el));
+                const hasVisibleEnter = enterList.some((el) => this.isVisible(el));
+                if (hasVisibleQuit && !hasVisibleEnter) return true;
+              }
+              const xgButtons = Array.from(searchRoot.querySelectorAll(".xgplayer-fullscreen"));
+              for (const btn of xgButtons) {
+                if (this.isWebSiteFullscreenButton(btn)) continue;
+                const state = btn.getAttribute("data-state");
+                const text = (btn.textContent || "").replace(/\s+/g, "");
+                if (state === "full" || text.includes("退出全屏")) return true;
+              }
+              const quitSelectors = [
+                ".douyin-player-exit-full-screen",
+                ".douyin-player-exit-fullscreen",
+                ".douyin-player-full-screen-exit",
+                "[aria-label*='退出全屏']",
+                "[title*='退出全屏']",
+              ].join(",");
+              const quitList = Array.from(searchRoot.querySelectorAll(quitSelectors));
+              for (const el of quitList) {
+                if (!this.isVisible(el)) continue;
+                if (this.isWebSiteFullscreenButton(el)) continue;
+                const text = `${el.getAttribute("aria-label") || ""} ${el.getAttribute("title") || ""} ${el.textContent || ""}`.replace(/\s+/g, "");
+                if (text.includes("网页全屏")) continue;
+                return true;
+              }
+              return false;
+            } catch (e) {
+              return false;
+            }
+          },
+          findVideoNativeFullscreenButton(root) {
+            const searchRoot = root || document;
+            const xgList = [];
+            try {
+              searchRoot.querySelectorAll(".xgplayer-fullscreen, xg-icon.xgplayer-fullscreen").forEach((el) => {
+                if (!this.isWebSiteFullscreenButton(el)) xgList.push(el);
+              });
+            } catch (e) {}
+            const pickedXg = this.pickBestButton(xgList);
+            if (pickedXg) return pickedXg;
+      
+            let rawList = [];
+            try {
+              rawList = Array.from(
+                searchRoot.querySelectorAll(
+                  "button, [role='button'], xg-icon, dy-icon, [aria-label*='全屏'], [title*='全屏'], [data-e2e*='full-screen'], [data-e2e*='fullscreen']"
+                )
+              );
+            } catch (e) {}
+            const candidates = [];
+            for (const el of rawList) {
+              try {
+                if (this.isWebSiteFullscreenButton(el)) continue;
+                if (el.querySelector("video, canvas")) continue;
+                const tag = (el.tagName || "").toLowerCase();
+                const isInteractive = tag === "button" || tag === "xg-icon" || tag === "dy-icon" || el.getAttribute("role") === "button";
+                if (!isInteractive) continue;
+                const cls = el.getAttribute("class") || "";
+                const e2e = el.getAttribute("data-e2e") || "";
+                const aria = `${el.getAttribute("aria-label") || ""} ${el.getAttribute("title") || ""}`.replace(/\s+/g, "");
+                const text = (el.textContent || "").replace(/\s+/g, "");
+                const idText = `${cls} ${e2e} ${aria}`;
+                const isFullscreenName =
+                  aria.includes("全屏") ||
+                  (isInteractive && /full[-_]?screen/i.test(idText)) ||
+                  (tag === "dy-icon" && (text.includes("进入全屏") || text.includes("退出全屏")));
+                if (!isFullscreenName) continue;
+                if (/网页全屏|小窗|画中画|清屏|静音|连播|倍速|下载/.test(`${text} ${aria}`)) continue;
+                if (/page[-_]?full[-_]?screen/i.test(`${cls} ${e2e}`)) continue;
+                const rect = el.getBoundingClientRect();
+                if (rect.width > 120 || rect.height > 120) continue;
+                candidates.push(el);
+              } catch (e) {}
+            }
+            const leafCandidates = candidates.filter((el) => !candidates.some((other) => other !== el && el.contains(other)));
+            return this.pickBestButton(leafCandidates);
+          },
+          findLiveNativeFullscreenButton(root) {
+            const searchRoot = root || document;
+            const svgCandidates = [];
+            try {
+              searchRoot.querySelectorAll(DouYinElement.liveFullScreen()).forEach((el) => {
+                if (!this.isWebSiteFullscreenButton(el)) svgCandidates.push(el);
+              });
+            } catch (e) {}
+            try {
+              searchRoot
+                .querySelectorAll('.douyin-player-fullscreen .douyin-player-icon svg, .douyin-player-fullscreen svg')
+                .forEach((el) => {
+                  if (!this.isWebSiteFullscreenButton(el)) svgCandidates.push(el);
+                });
+            } catch (e) {}
+            const pickedSvg = this.pickBestButton(svgCandidates);
+            if (pickedSvg) return pickedSvg;
+            const fallbackCandidates = [];
+            try {
+              searchRoot.querySelectorAll('.douyin-player-fullscreen .douyin-player-icon, .douyin-player-fullscreen').forEach((el) => {
+                if (!this.isWebSiteFullscreenButton(el)) fallbackCandidates.push(el);
+              });
+            } catch (e) {}
+            const pickedFallback = this.pickBestButton(fallbackCandidates);
+            if (pickedFallback) return pickedFallback;
+            // 最后再按通用全屏按钮扫一遍（覆盖抖音播放器改版后的图标）
+            return this.findVideoNativeFullscreenButton(searchRoot);
+          },
+          getPlayerRegistryList() {
+            try {
+              const registry = window.__DY_PLAYER_REGISTRY__;
+              if (!registry) return [];
+              try {
+                window.dispatchEvent(new Event("__player_devtools_scan__"));
+              } catch (e) {}
+              return Array.isArray(registry.list) ? registry.list.slice() : [];
+            } catch (e) {
+              return [];
+            }
+          },
+          getActivePlayer(isLive, root, quiet) {
+            try {
+              const list = this.getPlayerRegistryList();
+              if (!list.length && !quiet) {
+                this.autoLog("warn", `播放器注册表为空（hook=${window.__PLAYER_DEVTOOLS_HOOK__ ? "已安装" : "未安装"}）`);
+              }
+              let best = null;
+              let bestScore = -1;
+              for (const player of list) {
+                if (!player) continue;
+                let pRoot = null;
+                try {
+                  pRoot = player.root || (player.video && player.video.closest && player.video.closest(".xgplayer, .douyin-player"));
+                } catch (e) {}
+                let score = 1;
+                try {
+                  if (pRoot && pRoot.isConnected && this.isVisible(pRoot)) score += 20;
+                  if (pRoot && root && (pRoot === root || (root.contains && root.contains(pRoot)) || (pRoot.contains && pRoot.contains(root)))) {
+                    score += 100;
+                  }
+                  if (player.isUserActive) score += 40;
+                  if (player.video && !player.video.paused && !player.video.ended) score += 30;
+                  if (pRoot && this.isInViewport(pRoot)) score += 20;
+                  if (isLive && pRoot && (pRoot.matches(".douyin-player") || pRoot.closest(".douyin-player"))) score += 30;
+                  if (!isLive && pRoot && pRoot.matches(".xgplayer")) score += 10;
+                } catch (e) {}
+                if (score > bestScore) {
+                  bestScore = score;
+                  best = player;
+                }
+              }
+              if (best) return best;
+            } catch (e) {}
+            try {
+              if (isLive) {
+                const $player = document.querySelector(
+                  '[id^="living_player_container"] .douyin-player, [id^="living_room_player_container"] .douyin-player, [data-e2e="feed-live"] .douyin-player, .douyin-player'
+                );
+                if ($player) {
+                  const inst = DouYinLivePlayer.parseElementPlayerIns($player);
+                  if (inst) return inst;
+                }
+              } else {
+                const $player = (root && root.querySelector && root.querySelector(".xgplayer")) || document.querySelector(".xgplayer");
+                if ($player) {
+                  const react = utils$1.getReactInstance($player);
+                  let fiber = react && react.reactFiber;
+                  for (let depth = 0; depth < 8 && fiber; depth++, fiber = fiber.return) {
+                    const props = fiber.memoizedProps;
+                    if (props && props.playerInstance) return props.playerInstance;
+                  }
+                  const viaProxy = Reflect.get(react || {}, "_player")?.proxy;
+                  if (viaProxy) return viaProxy;
+                }
+              }
+            } catch (e) {}
+            return null;
+          },
+          callPlayerFullscreen(player, isLive) {
+            if (!player) return false;
+            try {
+              if (player.fullscreen === true) return true;
+              const calls = [];
+              if (isLive) {
+                calls.push(["requestFullscreen", player]);
+                calls.push(["getFullscreen", player]);
+              } else {
+                calls.push(["getFullscreen", player]);
+                calls.push(["requestFullscreen", player]);
+              }
+              const plugin =
+                (player.plugins && player.plugins.fullscreen) ||
+                (typeof player.getPlugin === "function" ? player.getPlugin("fullscreen") : null);
+              if (plugin) {
+                calls.push(["changeFullScreen", plugin]);
+                calls.push(["getFullscreen", plugin]);
+              }
+              for (const [name, target] of calls) {
+                if (!target || typeof target[name] !== "function") continue;
+                this.autoLog("info", `直接调用播放器实例方法：${name}()`);
+                const ret = target[name]();
+                if (ret && typeof ret.catch === "function") {
+                  ret.catch((err) => this.autoLog("warn", `播放器 ${name}() 被拒绝：${err && err.message ? err.message : err}`));
+                }
+                return true;
+              }
+              this.autoLog("warn", `播放器实例没有可用的全屏方法（playerId=${player.playerId || "?"}，keys=${Object.keys(player).slice(0, 12).join(",")}）`);
+              return false;
+            } catch (e) {
+              this.autoLog("warn", `调用播放器全屏方法异常：${e && e.message ? e.message : e}`);
+              return false;
+            }
+          },
+          requestDocumentFullscreen() {
+            try {
+              const el = document.documentElement || document.body;
+              if (!el) return false;
+              if (document.fullscreenElement || document.webkitFullscreenElement) return true;
+              const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+              if (typeof fn !== "function") return false;
+              this.autoLog("info", "直接请求页面全屏：document.documentElement.requestFullscreen()");
+              const ret = fn.call(el);
+              if (ret && typeof ret.catch === "function") {
+                ret.catch((err) => this.autoLog("warn", `documentElement.requestFullscreen 被拒绝：${err && err.message ? err.message : err}`));
+              }
+              return true;
+            } catch (e) {
+              this.autoLog("warn", `documentElement.requestFullscreen 异常：${e && e.message ? e.message : e}`);
+              return false;
+            }
+          },
+          setActivator() {
+            window.__DY_AUTO_FS_ACTIVATE__ = (step, isLive) => this.activateStep(step, isLive);
+          },
+          activateStep(step, isLive) {
+            const root = this.getActiveRoot(isLive);
+            if (step === 1) {
+              const $btn = isLive ? this.findLiveNativeFullscreenButton(root) : this.findVideoNativeFullscreenButton(root);
+              if (!$btn) return { ok: false, action: "click", reason: "button-not-found" };
+              const clicked = this.clickElement($btn);
+              return { ok: clicked, action: "click", button: this.describeButton($btn) };
+            }
+            if (step === 2) {
+              const player = this.getActivePlayer(isLive, root);
+              if (player && this.callPlayerFullscreen(player, isLive)) {
+                return { ok: true, action: "player", playerId: player.playerId || null };
+              }
+              const $btn = isLive ? this.findLiveNativeFullscreenButton(root) : this.findVideoNativeFullscreenButton(root);
+              if ($btn && this.tryInvokeReactClick($btn)) {
+                return { ok: true, action: "react-onclick" };
+              }
+              if (this.sendFullscreenShortcutKey()) {
+                return { ok: true, action: "hotkey-H" };
+              }
+              return { ok: false, action: "player", reason: "player-method-failed" };
+            }
+            if (step === 3) {
+              return { ok: this.requestDocumentFullscreen(), action: "document-fullscreen" };
+            }
+            return { ok: false, action: "none" };
+          },
+          runWithUserGesture(step, isLive) {
+            const runner = window.__DY_RUN_WITH_USER_GESTURE__;
+            if (typeof runner === "function") {
+              try {
+                this.setActivator();
+                const code =
+                  `(function(){window.__DY_AUTO_FS_INTERNAL__=true;try{return window.__DY_AUTO_FS_ACTIVATE__ ? window.__DY_AUTO_FS_ACTIVATE__(${Number(step)}, ${isLive ? "true" : "false"}) : {ok:false,reason:"no-activator"};}catch(e){return {ok:false,reason:String((e&&e.stack)||e)};}finally{window.__DY_AUTO_FS_INTERNAL__=false;}})()`;
+                const logResult = (res) => {
+                  try {
+                    const text = res && typeof res === "object" ? JSON.stringify(res) : String(res);
+                    this.autoLog("info", `阶段${step}（userGesture）返回：${text}`);
+                  } catch (e) {}
+                  return res;
+                };
+                const ret = runner(code);
+                if (ret && typeof ret.then === "function") {
+                  const timeout = new Promise((resolve) =>
+                    setTimeout(() => resolve({ ok: false, reason: "gesture-timeout" }), 1000)
+                  );
+                  return Promise.race([
+                    ret.then(logResult).catch((err) => ({ ok: false, reason: String((err && err.message) || err) })),
+                    timeout,
+                  ]);
+                }
+                return Promise.resolve(logResult(ret));
+              } catch (e) {
+                this.autoLog("warn", `userGesture 桥调用失败：${e && e.message ? e.message : e}`);
+              }
+            } else {
+              this.autoLog("warn", "userGesture 桥不可用，退化为普通事件");
+            }
+            try {
+              window.__DY_AUTO_FS_INTERNAL__ = true;
+              try {
+                return Promise.resolve(this.activateStep(step, isLive));
+              } finally {
+                window.__DY_AUTO_FS_INTERNAL__ = false;
+              }
+            } catch (e) {
+              return Promise.resolve({ ok: false, reason: String((e && e.message) || e) });
+            }
+          },
+          clickElement($el) {
+            if (!$el) return false;
+            try {
+              if (typeof $el.click === "function") {
+                $el.click();
+              } else {
+                $el.dispatchEvent(
+                  new MouseEvent("click", {
+                    bubbles: true,
+                    cancelable: true,
+                    view: window,
+                    detail: 1,
+                    button: 0,
+                    buttons: 0,
+                  })
+                );
+              }
+              return true;
+            } catch (e) {
+              this.autoLog("warn", "模拟点击派发异常：" + (e && e.message ? e.message : e));
+              return false;
+            }
+          },
+          tryInvokeReactClick($el) {
+            if (!$el) return false;
+            const fakeEvent = {
+              stopped: false,
+              preventDefault() {},
+              stopPropagation() {
+                this.stopped = true;
+              },
+              persist() {},
+              nativeEvent: { stopPropagation() {} },
+              target: $el,
+              currentTarget: $el,
+              button: 0,
+              buttons: 0,
+              detail: 1,
+            };
+            let node = $el;
+            for (let depth = 0; depth < 6 && node; depth++, node = node.parentElement) {
+              try {
+                const inst = utils$1.getReactInstance(node);
+                if (inst && inst.reactProps && typeof inst.reactProps.onClick === "function") {
+                  this.autoLog("info", `调用 React onClick 处理器（${this.describeButton(node)}）`);
+                  inst.reactProps.onClick(fakeEvent);
+                  return true;
+                }
+                let fiber = inst && inst.reactFiber;
+                for (let f = 0; f < 5 && fiber; f++, fiber = fiber.return) {
+                  const props = fiber.memoizedProps;
+                  if (props && typeof props.onClick === "function") {
+                    this.autoLog("info", `调用 React Fiber onClick 处理器（${this.describeButton(node)}）`);
+                    props.onClick(fakeEvent);
+                    return true;
+                  }
+                }
+              } catch (e) {
+                this.autoLog("warn", `调用 React onClick 异常：${e && e.message ? e.message : e}`);
+              }
+            }
+            return false;
+          },
+          sendFullscreenShortcutKey() {
+            try {
+              const keydownEvent = new KeyboardEvent("keydown", {
+                bubbles: true,
+                cancelable: true,
+                key: "H",
+                code: "KeyH",
+              });
+              domUtils.emit(document.body || document, keydownEvent, { disableHook: true });
+              return true;
+            } catch (e) {
+              this.autoLog("warn", "发送全屏快捷键 H 失败：" + (e && e.message ? e.message : e));
+              return false;
+            }
+          },
+          callNativeWindowFullscreen(mode) {
+            try {
+              const bridge = window.TTE_ENV && window.TTE_ENV.bridge;
+              if (!bridge || typeof bridge[mode] !== "function") return false;
+              const call = (name) => {
+                try {
+                  const ret = bridge[mode].call(bridge, name, { data: true });
+                  if (ret && typeof ret.catch === "function") {
+                    ret.catch((err) => this.autoLog("warn", `${mode}(${name}) 被拒绝：${err && err.message ? err.message : err}`));
+                  }
+                  return ret;
+                } catch (e) {
+                  this.autoLog("warn", `${mode}(${name}) 异常：${e && e.message ? e.message : e}`);
+                  return null;
+                }
+              };
+              this.autoLog("info", `调用原生窗口接口：TTE_ENV.bridge.${mode}("SET_FULL_SCREENABLE", {data:true}) -> ("SET_FULL_SCREEN", {data:true})`);
+              const first = call("SET_FULL_SCREENABLE");
+              if (first && typeof first.then === "function") {
+                first.then(() => call("SET_FULL_SCREEN"), () => call("SET_FULL_SCREEN"));
+              } else {
+                call("SET_FULL_SCREEN");
+              }
+              return true;
+            } catch (e) {
+              this.autoLog("warn", `调用 TTE_ENV.bridge.${mode} 失败：` + (e && e.message ? e.message : e));
+              return false;
+            }
+          },
+          enter(options) {
+            if (this.isPreloadLivingPage()) return;
+            this.installWatcher();
+            const isInitial = !options || !options.isReenter;
+            const runId = ++this.runId;
+            this.waiting = true;
+            const reason = isInitial ? "初始进入" : "重新进入";
+            if (isInitial) {
+              this.startupGuardUntil = Date.now() + 8000;
+            }
+            this.autoLog(
+              "info",
+              `开始尝试自动进入真全屏（${reason}${isInitial ? "：等待视频起播并稳定后再点击" : ""}，userGesture桥=${typeof window.__DY_RUN_WITH_USER_GESTURE__ === "function" ? "可用" : "不可用"}，播放器注册表=${window.__DY_PLAYER_REGISTRY__ ? "可用" : "不可用"}）`
+            );
+            domUtils.onReady(() => {
+              const startedAt = Date.now();
+              const finish = (ok, message) => {
+                if (runId !== this.runId) return;
+                this.waiting = false;
+                this.autoLog(ok ? "success" : "warn", message);
+              };
+              if (!isInitial) {
+                const pollReenter = () => {
+                  if (runId !== this.runId) return;
+                  const isLive = DouYinRouter.isLive();
+                  const root = this.getActiveRoot(isLive);
+                  if (this.isPlayerFullScreen(isLive, root) || this.isWindowFullScreen()) {
+                    finish(true, "当前已处于全屏状态，跳过自动进入");
+                    return;
+                  }
+                  if (Date.now() - startedAt > 15000) {
+                    finish(false, `自动进入全屏失败：等待${isLive ? "直播" : "视频"}原生全屏按钮超时`);
+                    return;
+                  }
+                  const $btn = isLive ? this.findLiveNativeFullscreenButton(root) : this.findVideoNativeFullscreenButton(root);
+                  if (!$btn) {
+                    setTimeout(pollReenter, 250);
+                    return;
+                  }
+                  this.autoLog("info", `找到${isLive ? "直播" : "视频"}原生全屏按钮，模拟点击：${this.describeButton($btn)}`);
+                  this.attemptStage(runId, 1, isLive, $btn, finish);
+                };
+                pollReenter();
+                return;
+              }
+      
+              let lastReason = "";
+              let stableSince = 0;
+              let lastRoot = null;
+              let lastBtn = null;
+              let lastVideo = null;
+              let lastSig = "";
+              let lastTarget = "";
+              let lastLive = null;
+              let slowWaitLogged = false;
+              const logWait = (text) => {
+                if (!text || text === lastReason) return;
+                lastReason = text;
+                this.autoLog("info", `等待自动全屏：${text}`);
+              };
+              const resetStable = () => {
+                stableSince = 0;
+                lastRoot = null;
+                lastBtn = null;
+                lastVideo = null;
+                lastSig = "";
+                lastTarget = "";
+                lastLive = null;
+              };
+              const pollInitial = () => {
+                if (runId !== this.runId) return;
+                try {
+                  if (!this.isAutoFullScreenEnabled()) {
+                    if (runId !== this.runId) return;
+                    this.waiting = false;
+                    this.autoLog("info", "自动全屏设置已关闭，停止等待");
+                    return;
+                  }
+                  const isLive = DouYinRouter.isLive();
+                  const root = this.getActiveRoot(isLive);
+                  if (this.isPlayerFullScreen(isLive, root) || this.isWindowFullScreen()) {
+                    finish(true, "当前已处于全屏状态，跳过自动进入");
+                    return;
+                  }
+                  const now = Date.now();
+                  const elapsed = now - startedAt;
+                  const retryDelay = elapsed >= 10000 ? 800 : 250;
+                  if (elapsed >= 10000 && !slowWaitLogged) {
+                    slowWaitLogged = true;
+                    this.autoLog("warn", "启动后等待 10 秒仍未检测到视频起播，继续等待首次播放后再进入全屏（不盲目点击）");
+                  }
+                  const video = this.getActiveVideoElement();
+                  if (!this.isVideoPlaybackReady(video)) {
+                    resetStable();
+                    logWait(
+                      video
+                        ? "视频尚未开始播放（等待 paused=false、readyState>=2、currentTime>0、视频尺寸有效）"
+                        : "等待视口内的活动视频出现"
+                    );
+                    setTimeout(pollInitial, retryDelay);
+                    return;
+                  }
+                  const $btn = isLive ? this.findLiveNativeFullscreenButton(root) : this.findVideoNativeFullscreenButton(root);
+                  if (!$btn) {
+                    resetStable();
+                    logWait("视频已开始播放，等待原生全屏按钮出现");
+                    setTimeout(pollInitial, retryDelay);
+                    return;
+                  }
+                  const sig = this.getActiveVideoSignature();
+                  const target = this.describePlayerFullscreenTarget(isLive, root);
+                  const same =
+                    lastRoot === root &&
+                    lastBtn === $btn &&
+                    lastVideo === video &&
+                    lastSig === sig &&
+                    lastTarget === target &&
+                    lastLive === isLive;
+                  if (!same) {
+                    lastRoot = root;
+                    lastBtn = $btn;
+                    lastVideo = video;
+                    lastSig = sig;
+                    lastTarget = target;
+                    lastLive = isLive;
+                    stableSince = now;
+                    logWait(`视频已开始播放，等待页面与全屏目标稳定（target=${target}）`);
+                    setTimeout(pollInitial, 250);
+                    return;
+                  }
+                  const stableMs = now - stableSince;
+                  if (stableMs < 900) {
+                    setTimeout(pollInitial, 250);
+                    return;
+                  }
+                  this.autoLog(
+                    "info",
+                    `视频已播放且页面稳定 ${stableMs}ms（target=${target}，video=${sig.slice(-28)}），找到${isLive ? "直播" : "视频"}原生全屏按钮，模拟点击：${this.describeButton($btn)}`
+                  );
+                  this.attemptStage(runId, 1, isLive, $btn, finish);
+                } catch (e) {
+                  this.autoLog("warn", `等待自动全屏异常：${e && e.message ? e.message : e}`);
+                  setTimeout(pollInitial, 500);
+                }
+              };
+              pollInitial();
+            });
+          },
+          attemptStage(runId, stage, isLive, $btn, finish) {
+            if (runId !== this.runId) return;
+            if (stage === 4) {
+              this.autoLog("warn", "前三阶段均未生效，尝试调用原生窗口全屏接口 invoke");
+              this.callNativeWindowFullscreen("invoke");
+              this.verifyStage(runId, 4, isLive, $btn, finish);
+              return;
+            }
+            if (stage === 2) {
+              this.autoLog("warn", "点击原生全屏按钮未生效，尝试直接调用播放器全屏方法 / React onClick / 快捷键 H");
+            } else if (stage === 3) {
+              this.autoLog("warn", "播放器方法未生效，尝试直接请求 document.documentElement.requestFullscreen()");
+            }
+            this.runWithUserGesture(stage, isLive).then((res) => {
+              if (runId !== this.runId) return;
+              if (!res || res.ok !== false) {
+                // 结果已由 runWithUserGesture 记录日志
+              }
+              this.verifyStage(runId, stage, isLive, $btn, finish);
+            });
+          },
+          verifyStage(runId, stage, isLive, $btn, finish) {
+            if (runId !== this.runId) return;
+            setTimeout(() => {
+              if (runId !== this.runId) return;
+              const root = this.getActiveRoot(isLive);
+              if (this.isPlayerFullScreen(isLive, root) || this.isWindowFullScreen()) {
+                finish(true, `成功自动进入${isLive ? "直播" : "视频"}真全屏（阶段${stage}）`);
+                return;
+              }
+              if (stage < 4) {
+                this.attemptStage(runId, stage + 1, isLive, $btn, finish);
+                return;
+              }
+              finish(false, `自动进入${isLive ? "直播" : "视频"}全屏失败：按钮点击及回退方案均未生效`);
+            }, 800);
+          },
+        };
+        // 清晰度安全辅助：抖音首个视频的快速起播播放器在初始化阶段 curDefinition 还是 null，
+        // 如果此时 MANUAL_SWITCH.gearClarity 不是 '0'（智能），清晰度组件 syncSelectText 会访问
+        // player.curDefinition.definition 抛出 TypeError，导致整个清晰度按钮的 React 子树被卸载成空白。
+        // 这里仅在活动播放器还没有 curDefinition 时把 gearClarity 临时写成 '0'；gearType 仍保留最高档，
+        // 视频流仍按 4K/HDR 选择，等活动播放器就绪后恢复真实档位并通知按钮刷新文字。
+        var DouYinClaritySafety = {
+          SAFE_AUTO_CLARITY: "0",
+          getActivePlayer() {
+            try {
+              const registry = window.__DY_PLAYER_REGISTRY__;
+              if (!registry || !Array.isArray(registry.list) || !registry.list.length) return null;
+              const vh = window.innerHeight || (document.documentElement && document.documentElement.clientHeight) || 0;
+              const vw = window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || 0;
+              let best = null;
+              let bestScore = -Infinity;
+              for (const player of registry.list) {
+                if (!player) continue;
+                let score = 0;
+                try {
+                  if (player.isUserActive === true) score += 100;
+                  else if (player.isUserActive === false) score -= 20;
+                  const video = player.video;
+                  if (video) {
+                    if (!video.paused && !video.ended) score += 30;
+                    if (video.readyState >= 2) score += 5;
+                  }
+                  const root = player.root || (video && video.closest ? video.closest(".xgplayer, .douyin-player") : null);
+                  if (root) {
+                    if (root.isConnected) score += 10;
+                    const rect = root.getBoundingClientRect();
+                    const visible =
+                      rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+                    if (visible) score += 40;
+                    else score -= 30;
+                  }
+                } catch (e) {}
+                if (score > bestScore) {
+                  bestScore = score;
+                  best = player;
+                }
+              }
+              return best;
+            } catch (e) {
+              return null;
+            }
+          },
+          isClaritySyncSafe(player) {
+            try {
+              return !!(player && player.curDefinition != null);
+            } catch (e) {
+              return false;
+            }
+          },
+          shouldUseSafeAuto() {
+            const active = this.getActivePlayer();
+            if (!active) return true;
+            return !this.isClaritySyncSafe(active);
+          },
+          prepare(value) {
+            if (!value || typeof value !== "object") return value;
+            if (!this.shouldUseSafeAuto()) return value;
+            if (value.gearClarity === this.SAFE_AUTO_CLARITY) return value;
+            return Object.assign({}, value, { gearClarity: this.SAFE_AUTO_CLARITY });
+          }
+        };
         var DouYinVideoPlayer = {
           $flag: { isWaitEnterFullScreen: false },
           init() {
@@ -39058,7 +40242,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
             Panel.exec(
               ["autoEnterElementFullScreen", "search-autoEnterElementFullScreen"],
               () => {
-                this.autoEnterElementFullScreen();
+                this.autoEnterElementFullScreen(false, false);
               },
               (keyList) => {
                 const [mainKey, childKey] = keyList;
@@ -39196,7 +40380,11 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
             } else log.warn("未知mode参数: " + mode);
             return result;
           },
-          autoEnterElementFullScreen(userKeyBoard = false, isWebSiteFullScreen = true) {
+          autoEnterElementFullScreen(userKeyBoard = false, isWebSiteFullScreen = false) {
+            if (!userKeyBoard && !isWebSiteFullScreen) {
+              DouYinAutoFullScreen.enter();
+              return;
+            }
             if (this.$flag.isWaitEnterFullScreen) {
               log.warn(`已存在等待进入全屏...`);
               return;
@@ -39501,14 +40689,26 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
               },
             ].find((item) => item.gearType === mode);
             const setVideoQuality = function (value) {
-              const currentValue = _unsafeWindow.sessionStorage.getItem(QualitySessionKey);
-              if (currentValue && typeof currentValue === "object") {
-                if (currentValue["gearName"] === value["gearName"]) return;
+              if (!value || typeof value !== "object") return;
+              const safeValue = DouYinClaritySafety.prepare(value);
+              let currentClarity = null;
+              try {
+                const rawCurrent = _unsafeWindow.sessionStorage.getItem(QualitySessionKey);
+                if (rawCurrent) {
+                  const parsed = JSON.parse(rawCurrent);
+                  if (parsed && typeof parsed === "object") currentClarity = parsed.gearClarity;
+                }
+              } catch (e) {}
+              _unsafeWindow.sessionStorage.setItem(QualitySessionKey, JSON.stringify(safeValue));
+              // 从安全占位（gearClarity '0'）恢复到真实档位时，通知抖音清晰度组件刷新按钮文字
+              if (safeValue.gearClarity !== DouYinClaritySafety.SAFE_AUTO_CLARITY && currentClarity === DouYinClaritySafety.SAFE_AUTO_CLARITY) {
+                const active = DouYinClaritySafety.getActivePlayer();
+                if (active && typeof active.emit === "function") {
+                  try {
+                    active.emit("UpdateSyncText");
+                  } catch (e) {}
+                }
               }
-              _unsafeWindow.sessionStorage.setItem(
-                QualitySessionKey,
-                typeof value === "string" ? value : JSON.stringify(value)
-              );
             };
             if (choose) {
               if (choose.gearName === "无") return;
@@ -39549,179 +40749,560 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
           },
           supportVideoDownloader($parseNode) {
             log.info("视频下载支持");
-            const showParseInfoDialog = (data) => {
-              let showHTML = "";
-              let showParseVideoInfoHTML = "";
-              let showParseMusicInfoHTML = "";
-              let showParsePictureInfoHTML = "";
-              if (data.videoInfo)
-                showHTML += `
-              <div class="dy-link-info-wrapper dy-link-item">
-                <div class="dy-info-name">
-                  <span>作者：</span>
-                  <span>${data.videoInfo.author}</span>
-                </div>
-                <div class="dy-info-desc">
-                  <span>文案：</span>
-                  <span>${data.videoInfo.desc}</span>
-                </div>
-              </div>
+            // 最近一次触发解析的播放器容器：下载进度条会挂在它（或当前全屏元素）里
+            let activePlayerContainer = null;
+            const DOWNLOAD_DIR_KEY = "dy-video-parseVideo-downloadDir";
+      
+            const escapeParseHtml = (value) =>
+              String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => {
+                if (ch === "&") return "&amp;";
+                if (ch === "<") return "&lt;";
+                if (ch === ">") return "&gt;";
+                if (ch === '"') return "&quot;";
+                return "&#39;";
+              });
+      
+            const getDownloadDirSetting = () => {
+              const dir = Panel.getValue(DOWNLOAD_DIR_KEY, "");
+              return typeof dir === "string" ? dir.trim() : "";
+            };
+      
+            const getDownloadDirDisplayText = () => {
+              const custom = getDownloadDirSetting();
+              if (custom) return custom;
+              try {
+                const bridge = window.__DY_NATIVE_DOWNLOAD__;
+                if (bridge && typeof bridge.getDefaultDir === "function") {
+                  const defaultDir = bridge.getDefaultDir();
+                  if (defaultDir) return defaultDir;
+                }
+              } catch (e) {}
+              return "系统默认下载目录";
+            };
+      
+            const getVideoQualityTag = (width, height) => {
+              const w = Number(width) || 0;
+              const h = Number(height) || 0;
+              const qualityMax = Math.max(w, h);
+              const qualityMin = Math.min(w, h);
+              if (!qualityMax) return "视频";
+              if (qualityMax >= 7680) return "8K";
+              if (qualityMax >= 3840) return "4K";
+              if (qualityMax >= 2560) return "2K";
+              return `${qualityMin}P`;
+            };
+      
+            const ensureDownloadProgressStyle = () => {
+              if (document.getElementById("dy-download-progress-style")) return;
+              const $style = domUtils.createElement("style");
+              $style.id = "dy-download-progress-style";
+              $style.innerHTML = `
+                .dy-download-progress {
+                  position: absolute;
+                  left: 50%;
+                  bottom: 72px;
+                  transform: translateX(-50%);
+                  z-index: 2147483000;
+                  width: min(240px, 46vw);
+                  padding: 7px 10px 8px;
+                  box-sizing: border-box;
+                  background: rgba(20, 20, 20, .84);
+                  color: #fff;
+                  border: 1px solid rgba(255, 255, 255, .16);
+                  border-radius: 8px;
+                  box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+                  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+                  font-size: 12px;
+                  line-height: 1.35;
+                  pointer-events: none;
+                  backdrop-filter: blur(6px);
+                  -webkit-backdrop-filter: blur(6px);
+                }
+                .dy-download-progress.is-fixed {
+                  position: fixed;
+                  z-index: 2147483000;
+                }
+                .dy-download-progress-head {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 10px;
+                  margin-bottom: 5px;
+                }
+                .dy-download-progress-name {
+                  flex: 1;
+                  min-width: 0;
+                  overflow: hidden;
+                  text-overflow: ellipsis;
+                  white-space: nowrap;
+                  opacity: .94;
+                }
+                .dy-download-progress-percent {
+                  flex: 0 0 auto;
+                  font-variant-numeric: tabular-nums;
+                  opacity: .95;
+                }
+                .dy-download-progress-track {
+                  width: 100%;
+                  height: 4px;
+                  border-radius: 2px;
+                  background: rgba(255, 255, 255, .22);
+                  overflow: hidden;
+                }
+                .dy-download-progress-bar {
+                  height: 100%;
+                  width: 0%;
+                  border-radius: 2px;
+                  background: linear-gradient(90deg, #409eff, #6ee7ff);
+                  transition: width .15s linear;
+                }
+                .dy-download-progress.is-done .dy-download-progress-bar {
+                  background: #52c41a;
+                }
+                .dy-download-progress.is-error .dy-download-progress-bar {
+                  background: #f56c6c;
+                }
+                .dy-download-progress.is-indeterminate .dy-download-progress-bar {
+                  width: 35%;
+                  animation: dy-dl-progress-indeterminate 1.1s ease-in-out infinite;
+                }
+                @keyframes dy-dl-progress-indeterminate {
+                  0% { transform: translateX(-110%); }
+                  100% { transform: translateX(300%); }
+                }
               `;
-              if (data.videoDownloadInfo) {
-                data.videoDownloadInfo.urlInfoList.forEach((downloadInfo) => {
-                  const { width: videoWidth, height: videoHeight } = downloadInfo;
-                  const videoQualityInfo = `${videoWidth}x${videoHeight} @${downloadInfo.fps}`;
-                  let videoQualityTransform = videoWidth.toString();
-                  const qualityMax = Math.max(videoWidth, videoHeight);
-                  const qualityMin = Math.min(videoWidth, videoHeight);
-                  if (qualityMax > 1920 && qualityMin > 1080) {
-                    if (qualityMax > 7e3 && qualityMax < 9e3) videoQualityTransform = "8K";
-                    else if (qualityMax > 3500) videoQualityTransform = "4K";
-                    else if (qualityMax > 2e3) videoQualityTransform = "2K";
-                    else videoQualityTransform = `${qualityMin}P`;
-                  } else videoQualityTransform = `${qualityMin}P`;
-                  let downloadFileName = data.videoDownloadInfo.fileName;
-                  downloadFileName = transformDownloadFileName(
+              domUtils.append(document.head || document.documentElement, $style);
+            };
+      
+            const createDownloadProgress = (fileName) => {
+              ensureDownloadProgressStyle();
+              document.querySelectorAll(".dy-download-progress").forEach(($el) => $el.remove());
+              const $fullscreen = document.fullscreenElement;
+              let $host = null;
+              if ($fullscreen && $fullscreen.tagName !== "VIDEO" && $fullscreen.tagName !== "AUDIO") {
+                if (
+                  activePlayerContainer &&
+                  document.contains(activePlayerContainer) &&
+                  $fullscreen.contains(activePlayerContainer)
+                ) {
+                  $host = activePlayerContainer;
+                } else {
+                  $host = $fullscreen;
+                }
+              } else if (activePlayerContainer && document.contains(activePlayerContainer)) {
+                $host = activePlayerContainer;
+              } else {
+                $host = document.body || document.documentElement;
+              }
+              if (!$host) return null;
+              let isFixed = $host === document.body || $host === document.documentElement || $host === $fullscreen;
+              try {
+                if (!isFixed && window.getComputedStyle($host).position === "static") {
+                  $host.style.position = "relative";
+                }
+              } catch (e) {}
+              const $progress = domUtils.createElement("div", {
+                className: `dy-download-progress${isFixed ? " is-fixed" : ""}`,
+                innerHTML: `
+                  <div class="dy-download-progress-head">
+                    <span class="dy-download-progress-name"></span>
+                    <span class="dy-download-progress-percent">0%</span>
+                  </div>
+                  <div class="dy-download-progress-track">
+                    <div class="dy-download-progress-bar"></div>
+                  </div>
+                `,
+              });
+              const $name = $progress.querySelector(".dy-download-progress-name");
+              const $percent = $progress.querySelector(".dy-download-progress-percent");
+              const $bar = $progress.querySelector(".dy-download-progress-bar");
+              $name.textContent = fileName || "视频下载";
+              $name.title = fileName || "";
+              domUtils.append($host, $progress);
+              let hideTimer = null;
+              const scheduleRemove = (ms) => {
+                if (hideTimer) clearTimeout(hideTimer);
+                hideTimer = setTimeout(() => {
+                  try { $progress.remove(); } catch (e) {}
+                }, ms);
+              };
+              return {
+                update(details) {
+                  if (!details || typeof details !== "object") return;
+                  if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+                  $progress.classList.remove("is-error", "is-done");
+                  const loaded = Number(details.loaded) || 0;
+                  const total = Number(details.total) || 0;
+                  let percent = typeof details.percent === "number" ? details.percent : -1;
+                  if (percent < 0 && total > 0) percent = Math.min(100, (loaded / total) * 100);
+                  if (percent >= 0) {
+                    $progress.classList.remove("is-indeterminate");
+                    const clamped = Math.max(0, Math.min(100, percent));
+                    $percent.textContent = `${clamped.toFixed(clamped >= 100 ? 0 : 1)}%`;
+                    $bar.style.width = `${clamped}%`;
+                  } else {
+                    $progress.classList.add("is-indeterminate");
+                    $percent.textContent = loaded > 0 ? utils$1.formatByteToSize(loaded) : "下载中";
+                  }
+                },
+                complete() {
+                  if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+                  $progress.classList.remove("is-indeterminate", "is-error");
+                  $progress.classList.add("is-done");
+                  $name.textContent = "下载完成";
+                  $percent.textContent = "100%";
+                  $bar.style.width = "100%";
+                  scheduleRemove(1800);
+                },
+                fail(message) {
+                  if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+                  $progress.classList.remove("is-indeterminate", "is-done");
+                  $progress.classList.add("is-error");
+                  $name.textContent = message || "下载失败";
+                  $percent.textContent = "失败";
+                  $bar.style.width = "100%";
+                  scheduleRemove(3500);
+                },
+              };
+            };
+      
+            const showDownloadSuccessMessage = (fileName, info) => {
+              const bridge = window.__DY_NATIVE_DOWNLOAD__;
+              const savedPath = info && typeof info.path === "string" ? info.path : "";
+              const openTarget = savedPath || getDownloadDirSetting() || "";
+              if (!bridge || typeof bridge.openFolder !== "function") {
+                qmsg.default.success(`下载 ${fileName} 已完成`);
+                return;
+              }
+              const toastId = "dy-dl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+              const html = `
+                <span class="dy-dl-success-row" data-dl-id="${toastId}" style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;vertical-align:middle;text-align:left;line-height:20px;max-width:100%;">
+                  <span class="dy-dl-success-text" style="overflow-wrap:anywhere;">下载 ${escapeParseHtml(fileName)} 已完成</span>
+                  <button type="button" class="dy-dl-open-dir-btn" style="display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 10px;border:1px solid #1677ff;border-radius:4px;background:#1677ff;color:#fff;font-family:inherit;font-size:12px;line-height:20px;white-space:nowrap;cursor:pointer;">打开下载目录</button>
+                </span>
+              `;
+              qmsg.default.success(html, {
+                isHTML: true,
+                timeout: 10000,
+                isLimitWidth: true,
+                limitWidthNum: 360,
+                limitWidthWrap: "wrap",
+                isTextWrap: true,
+                customClass: toastId,
+                afterRender(inst) {
+                  try {
+                    const $item = inst && inst.$el && inst.$el.$item;
+                    const $btn = $item && $item.querySelector(".dy-dl-open-dir-btn");
+                    if (!$btn) return;
+                    // Qmsg 只在第一次创建 shadowRoot 时插入自定义 style，且可能已有旧容器，
+                    // 这里直接把 hover 样式补进当前 shadowRoot，保证按钮样式生效。
+                    try {
+                      const $root = $item.getRootNode ? $item.getRootNode() : null;
+                      const $host = $root && $root.querySelector ? $root : null;
+                      if ($host && !$host.querySelector("#dy-dl-open-dir-style")) {
+                        const $ownStyle = document.createElement("style");
+                        $ownStyle.id = "dy-dl-open-dir-style";
+                        $ownStyle.textContent =
+                          ".dy-dl-open-dir-btn:hover{background:#0958d9 !important;border-color:#0958d9 !important;}" +
+                          ".dy-dl-open-dir-btn:active{background:#003eb3 !important;border-color:#003eb3 !important;}";
+                        $host.appendChild($ownStyle);
+                      }
+                    } catch (styleErr) {}
+                    $btn.addEventListener("click", (evt) => {
+                      evt.preventDefault();
+                      evt.stopPropagation();
+                      let ok = false;
+                      try {
+                        const currentBridge = window.__DY_NATIVE_DOWNLOAD__;
+                        ok = !!(
+                          currentBridge &&
+                          typeof currentBridge.openFolder === "function" &&
+                          currentBridge.openFolder(openTarget)
+                        );
+                      } catch (err) {
+                        log.error("打开下载目录失败", err);
+                      }
+                      if (ok) {
+                        try {
+                          inst.close();
+                        } catch (e) {}
+                      } else {
+                        qmsg.default.error("无法打开下载目录，请手动到保存路径查看", { timeout: 3000 });
+                      }
+                    });
+                  } catch (err) {
+                    log.error("绑定打开下载目录按钮失败", err);
+                  }
+                },
+              });
+            };
+      
+            const startFileDownload = ({ urls, fileName, totalSize, dialog }) => {
+              const candidateUrls = [];
+              (Array.isArray(urls) ? urls : [urls]).forEach((url) => {
+                if (typeof url === "string" && url && !candidateUrls.includes(url)) candidateUrls.push(url);
+              });
+              if (!candidateUrls.length) {
+                qmsg.default.error("未获取到下载地址");
+                return false;
+              }
+              let finalFileName = fileName || "douyin-download";
+              if (Panel.getValue("dy-video-popupDownloadRenameFileName")) {
+                const renameFileName = globalThis.prompt("请确认下载的文件名", finalFileName);
+                if (typeof renameFileName === "string") {
+                  const trimmed = renameFileName.trim();
+                  if (trimmed) finalFileName = trimmed;
+                  log.info(`重命名下载的文件名：${fileName} -> ${finalFileName}`);
+                } else {
+                  log.info("取消下载");
+                  return false;
+                }
+              }
+              const closeDialog = () => {
+                try {
+                  if (dialog && typeof dialog.close === "function") dialog.close();
+                } catch (e) {
+                  log.error("关闭下载弹窗失败", e);
+                }
+              };
+              if (typeof _GM_download !== "function") {
+                log.error("当前脚本环境不支持API 【GM_download】");
+                closeDialog();
+                window.open(candidateUrls[0], "_blank");
+                return true;
+              }
+              closeDialog();
+              const downloadDir = getDownloadDirSetting();
+              const progress = createDownloadProgress(finalFileName);
+              let attemptIndex = 0;
+              let finished = false;
+              const attemptNext = (lastError) => {
+                if (finished) return;
+                if (attemptIndex >= candidateUrls.length) {
+                  finished = true;
+                  if (progress) progress.fail(`${finalFileName} 下载失败`);
+                  log.error("下载失败error👉", lastError);
+                  const reason =
+                    lastError && typeof lastError === "object" && lastError.error
+                      ? lastError.error
+                      : lastError
+                      ? String(lastError)
+                      : "";
+                  qmsg.default.error(`下载 ${finalFileName} 失败或已取消${reason ? " 原因：" + reason : ""}`, { timeout: 6e3 });
+                  return;
+                }
+                const currentUrl = candidateUrls[attemptIndex++];
+                if (attemptIndex > 1) log.info(`尝试备用下载地址（第 ${attemptIndex} 个）`);
+                let settled = false;
+                _GM_download({
+                  url: currentUrl,
+                  name: finalFileName,
+                  dir: downloadDir,
+                  totalSize: totalSize || 0,
+                  headers: { Referer: window.location.href },
+                  onload(info) {
+                    if (settled) return;
+                    settled = true;
+                    finished = true;
+                    if (progress) progress.complete();
+                    showDownloadSuccessMessage(finalFileName, info);
+                  },
+                  onprogress(details) {
+                    if (settled || finished) return;
+                    if (progress) progress.update(details);
+                  },
+                  onerror(error) {
+                    if (settled) return;
+                    settled = true;
+                    log.error("下载失败error👉", error);
+                    attemptNext(error);
+                  },
+                  ontimeout() {
+                    if (settled) return;
+                    settled = true;
+                    log.error("下载请求超时");
+                    attemptNext({ error: "请求超时" });
+                  },
+                });
+              };
+              attemptNext();
+              return true;
+            };
+      
+            const showParseInfoDialog = (data) => {
+              const videoSourceList = Array.isArray(data.videoDownloadInfo?.urlInfoList)
+                ? data.videoDownloadInfo.urlInfoList
+                : [];
+              const videoOptions = videoSourceList
+                .map((info) => {
+                  const width = Number(info.width) || 0;
+                  const height = Number(info.height) || 0;
+                  const fps = Number(info.fps) || 0;
+                  const qualityTag = getVideoQualityTag(width, height);
+                  const qualityInfo = `${width}x${height}${fps ? ` @${fps}` : ""}`;
+                  let fileName = data.videoDownloadInfo?.fileName || "douyin-video";
+                  fileName = transformDownloadFileName(
                     {
-                      quality: videoQualityInfo,
-                      "quality-t": videoQualityTransform,
+                      quality: qualityInfo,
+                      "quality-t": qualityTag,
                     },
-                    downloadFileName
+                    fileName
                   );
-                  downloadFileName = downloadFileName + "." + downloadInfo.format;
-                  showParseVideoInfoHTML += `
-                <div class="dy-link-item">
-                  <div class="dy-link-item-name">
-                    <span>清晰度信息：</span>
-                    <span>${videoQualityInfo} - ${videoQualityTransform}</span>
-                  </div>
-                  <div class="dy-link-item-size">
-                    <span>视频大小：</span>
-                    <span>${downloadInfo.dataSize ? utils$1.formatByteToSize(downloadInfo.dataSize) : "未知大小"}</span>
-                  </div>
-                  <div class="dy-link-item-download-uri">
-                    <span>下载地址：</span>
-                    <a href="${downloadInfo.url}" data-format="mp4" data-file-name="${downloadFileName}" download="${downloadFileName}" filename>${downloadInfo.url}</a>
-                  </div>
-                  ${
-                    downloadInfo.backUrl.length
-                      ? `
-                    <div class="dy-link-item-back-uri">
-                      <span>备用地址：</span>
-                      ${downloadInfo.backUrl
-                        .map((url, index) => {
-                          return `
-                          <a href="${url}" data-format="mp4" data-file-name="${downloadFileName}" download="${downloadFileName}">地址${index + 1}</a>
-                        `;
-                        })
-                        .join("，")}
-                    </div>
-                  `
-                      : ""
-                  }
-                </div>`;
+                  fileName = fileName + "." + (info.format || "mp4");
+                  return {
+                    info,
+                    qualityTag,
+                    qualityInfo,
+                    fileName,
+                    sortScore: width * height,
+                    fps,
+                  };
+                })
+                .filter((opt) => opt.info && typeof opt.info.url === "string" && opt.info.url)
+                .sort((a, b) => {
+                  if (b.sortScore !== a.sortScore) return b.sortScore - a.sortScore;
+                  if (b.fps !== a.fps) return b.fps - a.fps;
+                  return (Number(b.info.dataSize) || 0) - (Number(a.info.dataSize) || 0);
                 });
-                if (utils$1.isNotNull(showParseVideoInfoHTML))
-                  showHTML += `<div class="dy-link-download-wrapper">${showParseVideoInfoHTML}</div>`;
-              }
-              if (data.musicDownloadInfo) {
-                data.musicDownloadInfo.urlInfoList.forEach((downloadInfo) => {
-                  let downloadFileName = data.musicDownloadInfo.fileName;
-                  downloadFileName = transformDownloadFileName({}, downloadFileName);
-                  downloadFileName = downloadFileName + ".mp3";
-                  showParseMusicInfoHTML += `
-                <div class="dy-link-item">
-                  ${
-                    utils$1.isNotNull(downloadInfo.album)
-                      ? `
-                  <div class="dy-link-item-name">
-                    <span>专辑：</span><span>${downloadInfo.album}</span>
-                  </div>`
-                      : ""
-                  }
-                  <div class="dy-link-item-name">
-                    <span>音乐人：</span>
-                    <span>${downloadInfo.author}</span>
-                  </div>
-                  <div class="dy-link-item-title">
-                    <span>音乐名称：</span>
-                    <span>${downloadInfo.title}</span>
-                  </div>
-                  <div class="dy-link-item-title">
-                    <span>播放时长：</span>
-                    <span>${downloadInfo.duration ? DouYinUtils.parseDuration(downloadInfo.duration) : "未知时长"}</span>
-                  </div>
-                  <div class="dy-link-item-download-uri">
-                    <span>下载地址：</span>
-                    <a href="${downloadInfo.url}" data-format="mp3" data-file-name="${downloadFileName}" download="${downloadFileName}">${downloadInfo.url}</a>
-                  </div>
-                  ${
-                    downloadInfo.backUrl.length
-                      ? `
-                    <div class="dy-link-item-back-uri">
-                      <span>备用地址：</span>
-                      ${downloadInfo.backUrl
-                        .map((url, index) => {
-                          return `
-                          <a href="${url}" data-format="mp3" data-file-name="${downloadFileName}" download="${downloadFileName}">地址${index + 1}</a>
-                        `;
-                        })
-                        .join("，")}
-                    </div>
-                  `
-                      : ""
-                  }
-                </div>
-                `;
+      
+              const musicOptions = [];
+              if (data.musicDownloadInfo && Array.isArray(data.musicDownloadInfo.urlInfoList)) {
+                data.musicDownloadInfo.urlInfoList.forEach((info) => {
+                  if (!info || typeof info.url !== "string" || !info.url) return;
+                  let fileName = transformDownloadFileName({}, data.musicDownloadInfo.fileName || "douyin-music");
+                  fileName = fileName + ".mp3";
+                  musicOptions.push({ info, fileName });
                 });
-                if (utils$1.isNotNull(showParseMusicInfoHTML))
-                  showHTML += `<div class="dy-link-download-wrapper">${showParseMusicInfoHTML}</div>`;
               }
-              if (data.pictureDownloadInfo) {
-                data.pictureDownloadInfo?.urlInfoList.forEach((downloadInfo, index) => {
-                  const pictureSizeInfo = `${downloadInfo.width}x${downloadInfo.height}`;
-                  let downloadFileName = data.pictureDownloadInfo.fileName;
-                  downloadFileName = transformDownloadFileName(
+      
+              const pictureOptions = [];
+              if (data.pictureDownloadInfo && Array.isArray(data.pictureDownloadInfo.urlInfoList)) {
+                data.pictureDownloadInfo.urlInfoList.forEach((info, index) => {
+                  if (!info || typeof info.url !== "string" || !info.url) return;
+                  const width = Number(info.width) || 0;
+                  const height = Number(info.height) || 0;
+                  const pictureSizeInfo = `${width}x${height}`;
+                  let fileName = transformDownloadFileName(
                     {
                       quality: pictureSizeInfo,
                       "quality-t": pictureSizeInfo,
                     },
-                    downloadFileName
+                    data.pictureDownloadInfo.fileName || "douyin-picture"
                   );
-                  downloadFileName = downloadFileName + ".png";
-                  showParsePictureInfoHTML += `
-                <div class="dy-link-item">
-                  <div class="dy-card-wrapper">
-                    <div class="dy-img-wrapper">
-                      <a class="dy-cover-link" href="${downloadInfo.url}" data-format="png" data-file-name="${downloadFileName}" download="${downloadFileName}">
-                        <img src="${downloadInfo.url}" loading="lazy" />
-                      </a>
-                    </div>
-                    <div class="dy-card_stats" data-size-info>
-                      <span>${pictureSizeInfo}</span>
-                    </div>
-                    ${
-                      downloadInfo.video?.length
-                        ? `
-                    <div class="dy-card_stats" data-video="true" data-index="${index}">
-                      <span>视频</span>
-                    </div>  
-                    `
-                        : ""
-                    }
-                  </div>
-                </div>`;
+                  fileName = fileName + ".png";
+                  pictureOptions.push({
+                    info,
+                    index,
+                    fileName,
+                    width,
+                    height,
+                    videoList: Array.isArray(info.video) ? info.video : [],
+                  });
                 });
-                if (utils$1.isNotNull(showParsePictureInfoHTML))
-                  showHTML += `<div class="dy-link-download-wrapper">${showParsePictureInfoHTML}</div>`;
               }
+      
+              let dialogHTML = "";
+              if (videoOptions.length) {
+                dialogHTML += `
+                  <div class="dy-dl-section-title">选择视频分辨率</div>
+                  <div class="dy-dl-options">
+                    ${videoOptions
+                      .map((opt, index) => {
+                        const width = Number(opt.info.width) || 0;
+                        const height = Number(opt.info.height) || 0;
+                        const fps = Number(opt.info.fps) || 0;
+                        const metaParts = [];
+                        if (opt.info.isH265) metaParts.push("H.265");
+                        if (opt.info.format) metaParts.push(String(opt.info.format).toUpperCase());
+                        if (Number(opt.info.dataSize) > 0) metaParts.push(utils$1.formatByteToSize(opt.info.dataSize));
+                        else metaParts.push("大小未知");
+                        const resText = `${width}×${height}${fps ? ` · ${fps}fps` : ""}`;
+                        return `
+                          <button type="button" class="dy-dl-option" data-video-option="${index}">
+                            <span class="dy-dl-badge">${escapeParseHtml(opt.qualityTag)}</span>
+                            <span class="dy-dl-main">
+                              <span class="dy-dl-res">${escapeParseHtml(resText)}</span>
+                              <span class="dy-dl-meta">${escapeParseHtml(metaParts.join(" · "))}</span>
+                            </span>
+                            <span class="dy-dl-arrow">↓</span>
+                          </button>
+                        `;
+                      })
+                      .join("")}
+                  </div>
+                `;
+              }
+              if (pictureOptions.length) {
+                dialogHTML += `
+                  <div class="dy-dl-section-title">图片（点击下载）</div>
+                  <div class="dy-dl-pics">
+                    ${pictureOptions
+                      .map((opt, index) => {
+                        const videoBadge = opt.videoList.length
+                          ? `<span class="dy-dl-pic-video" data-pic-video-index="${index}">视频</span>`
+                          : "";
+                        return `
+                          <div class="dy-dl-pic-option" role="button" tabindex="0" data-pic-index="${index}">
+                            <img src="${escapeParseHtml(opt.info.url)}" loading="lazy" alt="图片 ${index + 1}" />
+                            <span class="dy-dl-pic-meta">图片 ${index + 1} · ${escapeParseHtml(`${opt.width}×${opt.height}`)}</span>
+                            ${videoBadge}
+                          </div>
+                        `;
+                      })
+                      .join("")}
+                  </div>
+                `;
+              }
+              if (musicOptions.length) {
+                dialogHTML += `
+                  <div class="dy-dl-section-title">音乐</div>
+                  <div class="dy-dl-options">
+                    ${musicOptions
+                      .map((opt, index) => {
+                        const title = opt.info.title ? ` · ${opt.info.title}` : "";
+                        return `
+                          <button type="button" class="dy-dl-music-option" data-music-option="${index}">
+                            <span class="dy-dl-badge" style="background:#7c5cff;">MP3</span>
+                            <span class="dy-dl-music-text">下载音乐${escapeParseHtml(title)}</span>
+                            <span class="dy-dl-arrow">↓</span>
+                          </button>
+                        `;
+                      })
+                      .join("")}
+                  </div>
+                `;
+              }
+              if (!dialogHTML) {
+                dialogHTML = `<div class="dy-dl-empty">未解析到可下载的资源</div>`;
+              }
+              const dirDisplay = getDownloadDirDisplayText();
+              dialogHTML += `
+                <div class="dy-dl-path" title="${escapeParseHtml(dirDisplay)}">
+                  <span class="dy-dl-path-label">保存到</span>
+                  <span class="dy-dl-path-value">${escapeParseHtml(dirDisplay)}</span>
+                </div>
+              `;
+      
+              const videoRowCount = videoOptions.length;
+              const musicRowCount = musicOptions.length;
+              const pictureRowCount = Math.ceil(pictureOptions.length / 2);
+              let contentHeight = 22;
+              if (videoRowCount) contentHeight += 20 + videoRowCount * 66 + 8;
+              if (pictureOptions.length) contentHeight += 20 + pictureRowCount * 146 + 8;
+              if (musicRowCount) contentHeight += 20 + musicRowCount * 54 + 8;
+              contentHeight += 8 + 32;
+              const dialogHeight = Math.min(
+                Math.max(contentHeight + 58, 190),
+                Math.max(220, Math.floor(window.innerHeight * 0.82))
+              );
+      
               const $dialog = __pops__.alert({
                 title: {
-                  text: `视频解析（${data.isFromNetWork ? "NetWork" : "DOM"}）`,
+                  text: videoOptions.length ? `下载视频（${videoOptions.length} 个清晰度）` : "资源下载",
                   position: "center",
                 },
                 content: {
-                  text: showHTML,
+                  text: `<div class="dy-dl-dialog">${dialogHTML}</div>`,
                   html: true,
                 },
                 mask: {
@@ -39729,192 +41310,265 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                   clickEvent: { toClose: true },
                 },
                 btn: { ok: { enable: false } },
-                width: window.innerWidth > 550 ? "550px" : "88vw",
-                height: window.innerHeight > 550 ? "550px" : "80vh",
+                width: window.innerWidth > 550 ? "440px" : "88vw",
+                height: `${dialogHeight}px`,
                 drag: true,
                 dragLimit: true,
                 style: `
-                .dy-link-info-wrapper,
-                .dy-link-download-wrapper{
-                  border: 1px solid #000000;
-                  border-radius: 5px;
-                  margin: 10px;
-                }
-                .dy-link-item > div{
-                  display: flex;
-                }
-                .dy-link-info-wrapper > div > span{
-                  white-space: normal;
-                }
-                .dy-link-info-wrapper > div > span:first-child{
-                  white-space: nowrap;
-                }
-                .dy-link-item,
-                .dy-link-download-wrapper a{
-                  white-space: nowrap;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                }
-                .dy-link-info-wrapper > div,
-                .dy-link-download-wrapper > div{
-                  margin: 10px;
-                }
-                .dy-link-download-wrapper:has(.dy-img-wrapper){
-                  display: flex;
-                  flex-wrap: wrap;
-                }
-                .dy-card-wrapper{
-                  position: relative;
-                  overflow: hidden;
-                  width: 220px;
-                  height: 220px;
-                }
-                .dy-img-wrapper{
-                  width: 100%;
-                  height: 100%;
-                }
-                .dy-card_stats{
-                  position: absolute;
-                  z-index: 2;
-                  width: 100%;
-                  font-size: .8em;
-                  color: #fff;
-                  display: flex;
-                  justify-content: space-around;
-                  align-items: center;
-                  flex-direction: row;
-                  cursor: pointer;
-                }
-                .dy-card_stats[data-video]{
-                  background: linear-gradient(180deg, rgba(0, 0, 0, .85), transparent);
-                  top: 0px;
-                  padding-top: 2px;
-                }
-                .dy-card_stats[data-size-info]{ 
-                  background: linear-gradient(0deg, rgba(0, 0, 0, .85), transparent);
-                  bottom: 0px;
-                  padding-bottom: 2px;
-                }
-                .dy-card_stats span{
-      
-                }
-                .dy-cover-link{
-      
-                }
-                .dy-cover-link img{
-                  object-fit: cover;
-                  width: 100%;
-                  height: 100%;
-                }
+                  .dy-dl-dialog {
+                    padding: 10px 14px 12px;
+                    box-sizing: border-box;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 8px;
+                    color: var(--pops-content-color, inherit);
+                    font-size: 14px;
+                    line-height: 1.35;
+                  }
+                  .dy-dl-section-title {
+                    padding: 0 2px;
+                    font-size: 12px;
+                    opacity: .62;
+                  }
+                  .dy-dl-options {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 8px;
+                    max-height: 44vh;
+                    overflow-y: auto;
+                    padding-right: 2px;
+                  }
+                  .dy-dl-option,
+                  .dy-dl-music-option {
+                    -webkit-appearance: none;
+                    appearance: none;
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    width: 100%;
+                    padding: 10px 12px;
+                    box-sizing: border-box;
+                    border: 1px solid rgba(128, 128, 128, .28);
+                    border-radius: 8px;
+                    background: rgba(128, 128, 128, .08);
+                    color: inherit;
+                    cursor: pointer;
+                    text-align: left;
+                    font: inherit;
+                    line-height: 1.35;
+                    transition: background-color .15s, border-color .15s;
+                  }
+                  .dy-dl-option:hover,
+                  .dy-dl-music-option:hover,
+                  .dy-dl-pic-option:hover {
+                    background: rgba(64, 158, 255, .14);
+                    border-color: rgba(64, 158, 255, .75);
+                  }
+                  .dy-dl-badge {
+                    flex: 0 0 auto;
+                    min-width: 46px;
+                    padding: 2px 6px;
+                    box-sizing: border-box;
+                    border-radius: 5px;
+                    background: #409eff;
+                    color: #fff;
+                    font-size: 12px;
+                    font-weight: 700;
+                    letter-spacing: .2px;
+                    text-align: center;
+                  }
+                  .dy-dl-main {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 2px;
+                    flex: 1;
+                    min-width: 0;
+                  }
+                  .dy-dl-res {
+                    font-size: 14px;
+                    font-weight: 600;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  }
+                  .dy-dl-meta {
+                    font-size: 12px;
+                    opacity: .62;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  }
+                  .dy-dl-arrow {
+                    flex: 0 0 auto;
+                    font-size: 16px;
+                    opacity: .55;
+                  }
+                  .dy-dl-music-option {
+                    padding: 9px 12px;
+                  }
+                  .dy-dl-music-text {
+                    flex: 1;
+                    min-width: 0;
+                    font-size: 13px;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  }
+                  .dy-dl-path {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                    min-width: 0;
+                    padding: 7px 10px;
+                    box-sizing: border-box;
+                    border-radius: 6px;
+                    background: rgba(128, 128, 128, .1);
+                    font-size: 12px;
+                    opacity: .78;
+                  }
+                  .dy-dl-path-label {
+                    flex: 0 0 auto;
+                    opacity: .8;
+                  }
+                  .dy-dl-path-value {
+                    flex: 1;
+                    min-width: 0;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  }
+                  .dy-dl-pics {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 8px;
+                    max-height: 30vh;
+                    overflow-y: auto;
+                    padding-right: 2px;
+                  }
+                  .dy-dl-pic-option {
+                    position: relative;
+                    display: block;
+                    overflow: hidden;
+                    padding: 0;
+                    box-sizing: border-box;
+                    border: 1px solid rgba(128, 128, 128, .28);
+                    border-radius: 8px;
+                    background: rgba(128, 128, 128, .08);
+                    cursor: pointer;
+                    transition: background-color .15s, border-color .15s;
+                  }
+                  .dy-dl-pic-option img {
+                    display: block;
+                    width: 100%;
+                    height: 110px;
+                    object-fit: cover;
+                    background: rgba(128, 128, 128, .15);
+                  }
+                  .dy-dl-pic-meta {
+                    display: block;
+                    padding: 6px 8px;
+                    box-sizing: border-box;
+                    font-size: 12px;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  }
+                  .dy-dl-pic-video {
+                    position: absolute;
+                    top: 6px;
+                    right: 6px;
+                    padding: 2px 7px;
+                    border-radius: 4px;
+                    background: rgba(0, 0, 0, .72);
+                    color: #fff;
+                    font-size: 11px;
+                    line-height: 1.4;
+                    cursor: pointer;
+                  }
+                  .dy-dl-pic-video:hover {
+                    background: #409eff;
+                  }
+                  .dy-dl-empty {
+                    padding: 18px 10px;
+                    text-align: center;
+                    opacity: .7;
+                  }
                 `,
               });
               domUtils.on(
                 $dialog.$pops,
                 "click",
-                `.dy-card-wrapper:has(.dy-card_stats[data-video][data-index])`,
+                ".dy-dl-option, .dy-dl-music-option, .dy-dl-pic-option, .dy-dl-pic-video",
                 (evt, $click) => {
                   domUtils.preventEvent(evt);
-                  const $cardStats = $click.querySelector(".dy-card_stats[data-video][data-index]");
-                  const index = Number($cardStats.getAttribute("data-index"));
-                  if (isNaN(index)) {
-                    qmsg.default.error("未获取到index");
-                    return;
-                  }
-                  const pictureInfo = data.pictureDownloadInfo.urlInfoList[index];
-                  if (pictureInfo == null) {
-                    qmsg.default.error("未获取到图片信息");
-                    return;
-                  }
-                  const clonePictureInfo = structuredClone(pictureInfo);
-                  const video = clonePictureInfo.video;
-                  clonePictureInfo.video = [];
-                  showParseInfoDialog({
-                    isFromNetWork: data.isFromNetWork,
-                    videoInfo: data.videoInfo,
-                    videoDownloadInfo: {
-                      fileName: data.videoDownloadInfo?.fileName,
-                      urlInfoList: video,
-                    },
-                    pictureDownloadInfo: {
-                      fileName: data.pictureDownloadInfo?.fileName,
-                      urlInfoList: [clonePictureInfo],
-                    },
-                  });
-                },
-                {
-                  capture: true,
-                  overrideTarget: false,
-                }
-              );
-              domUtils.on(
-                $dialog.$pops,
-                "click",
-                "a",
-                (evt, $click) => {
-                  domUtils.preventEvent(evt);
-                  const url = $click.getAttribute("href");
-                  let fileName = $click.getAttribute("data-file-name");
-                  const isSupport_GM_download = function () {
-                    try {
-                      return typeof _GM_download === "function";
-                    } catch (error) {
-                      log.error(error);
-                      return false;
-                    }
-                  };
-                  if (Panel.getValue("dy-video-popupDownloadRenameFileName")) {
-                    const renameFileName = globalThis.prompt("请确认下载的文件名", fileName);
-                    if (typeof renameFileName === "string") {
-                      log.info(`重命名下载的文件名：${fileName} -> ${renameFileName}`);
-                      fileName = renameFileName;
-                    } else {
-                      log.info("取消下载");
+                  const $origin = evt.target && evt.target.closest ? evt.target : $click;
+                  const $videoBadge = $origin.closest(".dy-dl-pic-video");
+                  if ($videoBadge) {
+                    const index = Number($videoBadge.getAttribute("data-pic-video-index"));
+                    const picOpt = pictureOptions[index];
+                    if (!picOpt || !picOpt.videoList.length) {
+                      qmsg.default.error("未获取到图片视频信息");
                       return;
                     }
-                  }
-                  if (!isSupport_GM_download()) {
-                    log.error("当前脚本环境不支持API 【GM_download】");
-                    window.open(url, "_blank");
+                    const clonePictureInfo = structuredClone(picOpt.info);
+                    const videoList = clonePictureInfo.video || [];
+                    clonePictureInfo.video = [];
+                    $dialog.close();
+                    showParseInfoDialog({
+                      isFromNetWork: data.isFromNetWork,
+                      videoInfo: data.videoInfo,
+                      videoDownloadInfo: {
+                        fileName: data.videoDownloadInfo?.fileName,
+                        urlInfoList: videoList,
+                      },
+                      pictureDownloadInfo: {
+                        fileName: data.pictureDownloadInfo?.fileName,
+                        urlInfoList: [clonePictureInfo],
+                      },
+                    });
                     return;
                   }
-                  let abortDownload = null;
-                  let isSuccessDownload = false;
-                  let isDownloadEnd = false;
-                  let downloadingQmsg = qmsg.default.loading("下载中...", {
-                    showClose: true,
-                    onClose() {
-                      if (!isSuccessDownload && typeof abortDownload === "function") abortDownload();
-                    },
-                  });
-                  let result = _GM_download({
-                    url,
-                    name: fileName,
-                    headers: { Referer: window.location.href },
-                    onload() {
-                      isSuccessDownload = true;
-                      downloadingQmsg.close();
-                      qmsg.default.success(`下载 ${fileName} 已完成`);
-                    },
-                    onprogress(details) {
-                      if (typeof details === "object" && "loaded" in details && "total" in details && !isDownloadEnd) {
-                        const formatProgressNum = ((details.loaded / details.total) * 100).toFixed(2);
-                        downloadingQmsg.setText(`下载中...${formatProgressNum}%`);
-                        if (details.loaded === details.total) isDownloadEnd = true;
-                      }
-                    },
-                    onerror(error) {
-                      downloadingQmsg.close();
-                      log.error("下载失败error👉", error);
-                      if (typeof error === "object" && error["error"])
-                        qmsg.default.error(`下载 ${fileName} 失败或已取消 原因：${error["error"]}`, { timeout: 6e3 });
-                      else qmsg.default.error(`下载 ${fileName} 失败或已取消`);
-                    },
-                    ontimeout() {
-                      downloadingQmsg.close();
-                      qmsg.default.error(`下载 ${fileName} 请求超时`);
-                    },
-                  });
-                  if (typeof result === "object" && result != null && "abort" in result) abortDownload = result.abort;
+                  const $videoOption = $origin.closest(".dy-dl-option");
+                  if ($videoOption) {
+                    const index = Number($videoOption.getAttribute("data-video-option"));
+                    const opt = videoOptions[index];
+                    if (!opt) {
+                      qmsg.default.error("未获取到视频信息");
+                      return;
+                    }
+                    startFileDownload({
+                      urls: [opt.info.url].concat(Array.isArray(opt.info.backUrl) ? opt.info.backUrl : []),
+                      fileName: opt.fileName,
+                      totalSize: opt.info.dataSize,
+                      dialog: $dialog,
+                    });
+                    return;
+                  }
+                  const $musicOption = $origin.closest(".dy-dl-music-option");
+                  if ($musicOption) {
+                    const index = Number($musicOption.getAttribute("data-music-option"));
+                    const opt = musicOptions[index];
+                    if (!opt) return;
+                    startFileDownload({
+                      urls: [opt.info.url].concat(Array.isArray(opt.info.backUrl) ? opt.info.backUrl : []),
+                      fileName: opt.fileName,
+                      totalSize: 0,
+                      dialog: $dialog,
+                    });
+                    return;
+                  }
+                  const $picOption = $origin.closest(".dy-dl-pic-option");
+                  if ($picOption) {
+                    const index = Number($picOption.getAttribute("data-pic-index"));
+                    const opt = pictureOptions[index];
+                    if (!opt) return;
+                    startFileDownload({
+                      urls: [opt.info.url],
+                      fileName: opt.fileName,
+                      totalSize: 0,
+                      dialog: $dialog,
+                    });
+                  }
                 },
                 {
                   capture: true,
@@ -39941,6 +41595,26 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
             };
             const addDownloadButton = () => {
               const downloadButtonClassName = "gm-video-download-btn";
+              const downloadButtonStyleId = "dy-video-download-btn-style";
+              // 下载图标跟随抖音主题：浅色用 --color-text-t1（深色文字），深色主题下该变量自动切为白色
+              if (!document.getElementById(downloadButtonStyleId)) {
+                const $style = addStyle(`
+                  .basePlayerContainer .gm-video-download-btn .xgplayer-icon {
+                    color: var(--color-text-t1, var(--color-text-1, currentColor)) !important;
+                  }
+                  .basePlayerContainer .gm-video-download-btn .semi-icon {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    color: inherit !important;
+                  }
+                  .basePlayerContainer .gm-video-download-btn svg {
+                    color: inherit !important;
+                    fill: currentColor !important;
+                  }
+                `);
+                if ($style && $style.setAttribute) $style.id = downloadButtonStyleId;
+              }
               const createButton = () => {
                 return domUtils.createElement("xg-icon", {
                   className: downloadButtonClassName,
@@ -40000,6 +41674,8 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                 off() {
                   observer.disconnect();
                   domUtils.remove(`.${downloadButtonClassName}`);
+                  const $style = document.getElementById(downloadButtonStyleId);
+                  if ($style) $style.remove();
                 },
               };
             };
@@ -40010,6 +41686,8 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
               }
               const parentReactFilber = utils$1.getReactInstance($click?.parentElement)?.reactFiber;
               const $basePlayerContainer = $click.closest(".basePlayerContainer");
+              activePlayerContainer =
+                $basePlayerContainer || $click.closest('.xgplayer, xg-player, [data-e2e="feed-active-video"]');
               const basePlayerContainerReactFiber = utils$1.getReactInstance($basePlayerContainer)?.reactFiber;
               if (!parentReactFilber && !basePlayerContainerReactFiber) {
                 log.error($click, parentReactFilber, $basePlayerContainer, basePlayerContainerReactFiber);
@@ -40313,6 +41991,14 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
           },
           autoHideBottomControls(value) {
             log.info(`自动隐藏视频底部的控件`);
+            // 本地修改：「共 xx 人推荐」标签可能被抖音自身更具体的 hover 规则改回 opacity:1，
+            // 这里对已注入属性的隐藏态补一条 !important 规则，保证「隐藏」真的生效。
+            const recommendTagStyle = () =>
+              addStyle(`
+              .xgplayer-recommend-tag[${DouYinVideoElementAutoHideInjectAttr}]:not([data-opacity-show]):not(:hover){
+                opacity: 0 !important;
+              }
+            `);
             const hideConfig = {
               info: () =>
                 DouYinVideoElementAutoHide(
@@ -40321,6 +42007,8 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                     "div:has(>#video-info-wrap)",
                     ".player-position-box-bottom",
                     '.douyin-player > div:has([aria-label*="直播"])',
+                    // 本地修改：底部左侧「共 xx 人推荐」悬浮标签（原版遗漏，屏蔽视频信息时它是块 CSS，自动隐藏时忘了列进来）
+                    ".xgplayer-recommend-tag",
                   ],
                   false
                 ),
@@ -40328,14 +42016,19 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                 DouYinVideoElementAutoHide("dy-video-videoControlsAutoHide-delayTime", [
                   "xg-controls.xgplayer-controls",
                   ".douyin-player-controls",
+                  // 本地修改：该标签不在控件条容器内，只选「视频控件」时也要一起隐藏
+                  ".xgplayer-recommend-tag",
                 ]),
             };
-            if (value === "info") return hideConfig.info();
-            else if (value === "controls") return hideConfig.controls();
+            // 注意：execMenu 的结果只做一层数组展开（PanelMenuResultsHandler:883 resultValueList.concat(args)），
+            // 嵌套数组里的 <style> 和 destory 会被直接丢掉，所以这里必须返回“扁平数组”。
+            if (value === "info") return hideConfig.info().concat([recommendTagStyle()]);
+            else if (value === "controls") return hideConfig.controls().concat([recommendTagStyle()]);
             else if (value === "info-controls")
               return [
-                hideConfig.info(),
-                hideConfig.controls(),
+                ...hideConfig.info(),
+                ...hideConfig.controls(),
+                recommendTagStyle(),
                 addStyle(`
               div:has(div[${DouYinVideoElementAutoHideInjectAttr}]:hover #video-info-wrap) xg-controls.xgplayer-controls,
               div:has(xg-controls.xgplayer-controls:hover) div:has(>#video-info-wrap)[data-opacity-hide],
@@ -41478,20 +43171,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
             });
           },
           autoEnterElementFullScreen() {
-            ReactUtils.waitReactPropsToSet("xg-icon.xgplayer-fullscreen + xg-icon  div:has(>svg)", "reactFiber", {
-              check(reactInstance) {
-                return typeof reactInstance?.memoizedProps?.onClick === "function";
-              },
-              set(reactInstance, $target) {
-                const $xgIcon = $target.closest("xg-icon");
-                if ($xgIcon && domUtils.text($xgIcon).includes("退出网页全屏")) {
-                  log.warn("抖音已自动进入网页全屏，不执行脚本的操作");
-                  return;
-                }
-                reactInstance.memoizedProps.onClick();
-                log.success("成功自动进入网页全屏");
-              },
-            });
+            DouYinAutoFullScreen.enter();
           },
           chooseQuality(quality = "origin") {
             const chooseQualityName = VideoQualityMap[quality].label;
@@ -44293,11 +45973,11 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                           "分享->复制链接，复制的内容仅为链接，不包含其它"
                         ),
                         UISwitch(
-                          "自动进入网页全屏",
+                          "自动进入全屏",
                           "autoEnterElementFullScreen",
                           false,
                           void 0,
-                          "网页加载完毕后自动点击网页全屏按钮进入全屏"
+                          "页面加载完毕后自动点击原生全屏按钮进入真全屏（隐藏任务栏）"
                         ),
                         UISelect("双击video动作", "dy-video-doubleClickAction", "", [
                           {
@@ -44386,6 +46066,14 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                                   false,
                                   void 0,
                                   "当点击下载时，如果启用该功能，则弹出下载重命名文件名弹窗，可自定义文件名"
+                                ),
+                                UIInput(
+                                  "默认下载路径",
+                                  "dy-video-parseVideo-downloadDir",
+                                  "",
+                                  "留空则保存到系统默认下载目录（例如 C:\\Users\\用户名\\Downloads）。支持绝对路径，例如 D:\\Videos\\抖音。目录不存在会自动创建，重名文件自动加 (1)(2)。",
+                                  void 0,
+                                  "D:\\Videos\\抖音（留空 = 系统下载目录）"
                                 ),
                                 UIInput(
                                   "自定义视频/图片下载文件名",
@@ -45097,7 +46785,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                           "禁止点击视频区域时会触发自动进入全屏功能"
                         ),
                         UISelect(
-                          "自动进入网页全屏",
+                          "自动进入全屏",
                           "search-autoEnterElementFullScreen",
                           0,
                           () => [
@@ -45258,11 +46946,11 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.10.23","descr
                           "自行选择清晰度"
                         ),
                         UISwitch(
-                          "自动进入网页全屏",
+                          "自动进入全屏",
                           "live-autoEnterElementFullScreen",
                           false,
                           void 0,
-                          "网页加载完毕后自动点击网页全屏按钮进入全屏"
+                          "页面加载完毕后自动点击直播原生全屏按钮进入真全屏（隐藏任务栏）"
                         ),
                         UISwitch(
                           "监听并关闭【长时间无操作，已暂停播放】弹窗",

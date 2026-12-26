@@ -38,7 +38,7 @@ THIRD-PARTY-NOTICES.md for the complete list. In short:
      WhiteSevs/TamperMonkeyScript
      https://github.com/WhiteSevs/TamperMonkeyScript
      injector/vendor/douyin-optimize.js is an unmodified copy (version
-     2026.10.23, author WhiteSevs), embedded under GPL-3.0.
+     2026.10.23, author WhiteSevs), embedded locally as version 2026.12.24 under GPL-3.0.
      As a result injector/userscript.bundle.js and the packaged EXEs that
      contain it are GPL-3.0 combined works. Redistribution requires the full
      corresponding source (this repository) and the GPL-3.0 license text.

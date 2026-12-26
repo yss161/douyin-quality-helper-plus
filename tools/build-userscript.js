@@ -10,7 +10,7 @@
  *   vendor/domutils     @whitesev/domutils
  *   vendor/pops         @whitesev/pops
  *   vendor/qmsg         qmsg
- *   douyin-optimize.js  原版用户脚本（一行不改）
+ *   douyin-optimize.js  上游用户脚本（含极少量本地改动，见 THIRD-PARTY-NOTICES.md）
  *
  * 关键：脚本本体被 SCRIPT-BEGIN / SCRIPT-END 两个标记包围，
  * 所以客户端里"上传脚本更新"只要替换这一段，不用重新打包依赖

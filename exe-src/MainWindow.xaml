@@ -365,14 +365,17 @@
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <TextBox x:Name="PathBox" Grid.Column="0" IsReadOnly="True"
                        Height="34" Padding="10,0" VerticalContentAlignment="Center"
                        Background="#FAFAFA" BorderBrush="#D6D6D6" BorderThickness="1"
                        FontSize="13" Foreground="#1A1A1A"
                        Text="尚未选择"/>
-              <Button x:Name="BtnBrowse" Grid.Column="1" Style="{StaticResource AccentBtn}"
-                      Height="34" Width="92" Padding="0" Margin="8,0,0,0" Content="浏览"/>
+              <Button x:Name="BtnAutoLocate" Grid.Column="1" Style="{StaticResource AccentBtn}"
+                      Height="34" Padding="12,0" Margin="8,0,0,0" Content="一键获取位置"/>
+              <Button x:Name="BtnBrowse" Grid.Column="2" Style="{StaticResource StdBtn}"
+                      Height="34" Width="72" Padding="0" Margin="8,0,0,0" Content="浏览"/>
             </Grid>
 
             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">

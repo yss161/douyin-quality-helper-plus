@@ -25,7 +25,7 @@ namespace DouyinQualityHelper
         TextBlock KillTitle, KillDetail;
         TextBlock ScriptValue, ScriptPathValue;
         RadioButton ModeBoth, ModeQuality, ModeScript;
-        Button BtnBrowse, BtnInstall, BtnRestore, BtnCheck, BtnRefresh, BtnKill;
+        Button BtnBrowse, BtnAutoLocate, BtnInstall, BtnRestore, BtnCheck, BtnRefresh, BtnKill;
         Button BtnUploadScript, BtnResetScript;
         // 更新检测相关的控件
         Border UpdateBanner;
@@ -41,6 +41,9 @@ namespace DouyinQualityHelper
 
         string _installRoot;
         string _hintDir;
+        string _elevatedAction;
+        string _elevatedRoot;
+        bool _isElevatedLaunch;
         VersionInfo _versionInfo;
         bool _busy;
         ScrollViewer _rootScroll;
@@ -62,6 +65,7 @@ namespace DouyinQualityHelper
             LogBox = win.FindName("LogBox") as TextBox;
             FootText = win.FindName("FootText") as TextBlock;
             BtnBrowse = win.FindName("BtnBrowse") as Button;
+            BtnAutoLocate = win.FindName("BtnAutoLocate") as Button;
             BtnInstall = win.FindName("BtnInstall") as Button;
             BtnRestore = win.FindName("BtnRestore") as Button;
             BtnCheck = win.FindName("BtnCheck") as Button;
@@ -95,6 +99,7 @@ namespace DouyinQualityHelper
                 throw new InvalidOperationException("gui xaml missing named controls");
 
             BtnBrowse.Click += (s, e) => InvokeBrowse();
+            if (BtnAutoLocate != null) BtnAutoLocate.Click += (s, e) => InvokeAutoLocate();
             BtnInstall.Click += (s, e) => InvokeInstall();
             BtnRestore.Click += (s, e) => InvokeRestore();
             BtnCheck.Click += (s, e) => InvokeCheck();
@@ -137,32 +142,53 @@ namespace DouyinQualityHelper
                 if (ToolVersionText != null) ToolVersionText.Text = toolVer;
                 if (FootText != null) FootText.Text = "数据目录：" + AppPaths.AppDir + "  ｜  " + toolVer + "  ｜  无需 Node.js";
 
-                WriteLog("工具已就绪。请先点「浏览…」选择 douyin.exe。");
+                WriteLog("工具已就绪。");
+
+                // 解析提权重启时带过来的参数：--elevated-action <动作> --root <目录>
+                string[] rawArgs = Environment.GetCommandLineArgs();
+                for (int i = 1; i + 1 < rawArgs.Length; i++)
+                {
+                    if (rawArgs[i] == "--elevated-action") { _elevatedAction = rawArgs[i + 1]; i++; }
+                    else if (rawArgs[i] == "--root") { _elevatedRoot = rawArgs[i + 1]; i++; }
+                }
+                _isElevatedLaunch = !string.IsNullOrEmpty(_elevatedAction);
+
                 string hint = DouyinLocator.FindHintDir();
                 if (hint != null)
                 {
                     _hintDir = hint;
-                    WriteLog("检测到抖音可能在：" + hint);
-                    WriteLog("请点「浏览…」选中 douyin.exe 以确认。");
+                    WriteLog("检测到抖音位置：" + hint);
                 }
                 else
                 {
-                    WriteLog("未能自动找到抖音，请用「浏览…」手动定位。", "warn");
+                    WriteLog("未能自动找到抖音，请点「一键获取位置」或「浏览…」手动定位。", "warn");
                 }
 
                 SetInstallRoot(null, false);
 
-                // 恢复上次选的抖音目录：config.json 里存着就自动载入
+                // 优先用提权实例带来的目录，其次恢复上次选的目录，最后用自动探测结果
                 string saved = Config.ReadDouyinDir();
-                if (!string.IsNullOrEmpty(saved) && Directory.Exists(saved) &&
-                    File.Exists(Path.Combine(saved, "launcher_config.json")))
+                if (!string.IsNullOrEmpty(_elevatedRoot) &&
+                    Directory.Exists(_elevatedRoot) &&
+                    DouyinLocator.TestInstallRoot(_elevatedRoot))
+                {
+                    SetInstallRoot(_elevatedRoot, true);
+                    WriteLog("已以管理员身份启动，继续处理：" + _elevatedRoot, "ok");
+                }
+                else if (!string.IsNullOrEmpty(saved) && Directory.Exists(saved) &&
+                    DouyinLocator.TestInstallRoot(saved))
                 {
                     SetInstallRoot(saved, false);
                     WriteLog("已恢复上次的抖音位置：" + saved, "ok");
                 }
+                else if (!string.IsNullOrEmpty(hint))
+                {
+                    SetInstallRoot(hint, true);
+                    WriteLog("已自动获取抖音位置：" + hint, "ok");
+                }
                 else
                 {
-                    SetStatus("?", "请先选择抖音程序", "点下面的「浏览…」，选中抖音安装目录里的 douyin.exe", "#D25F00");
+                    SetStatus("?", "请先选择抖音程序", "点「一键获取位置」自动定位，或点「浏览…」手动选择 douyin.exe", "#D25F00");
                 }
 
                 // 记住上次选的注入方式
@@ -170,6 +196,16 @@ namespace DouyinQualityHelper
 
                 UpdateView();
                 StartWatcher();
+
+                // 提权后的实例：窗口出来后自动继续刚才点的那一步
+                if (_isElevatedLaunch)
+                {
+                    string act = _elevatedAction;
+                    _win.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        RunElevatedAction(act);
+                    }));
+                }
 
                 // 启动后自动查一次更新（静默，失败不打扰）
                 CheckUpdate(false);
@@ -212,6 +248,7 @@ namespace DouyinQualityHelper
             BtnCheck.IsEnabled = !busy;
             BtnRefresh.IsEnabled = !busy;
             BtnBrowse.IsEnabled = !busy;
+            if (BtnAutoLocate != null) BtnAutoLocate.IsEnabled = !busy;
             if (BtnKill != null) BtnKill.IsEnabled = !busy;
         }
 
@@ -292,6 +329,7 @@ namespace DouyinQualityHelper
                 BtnRestore.IsEnabled = false;
                 BtnCheck.IsEnabled = false;
                 BtnBrowse.IsEnabled = true;
+                if (BtnAutoLocate != null) BtnAutoLocate.IsEnabled = true;
                 if (string.IsNullOrEmpty(PathBox.Text)) PathBox.Text = "尚未选择";
                 VersionValue.Text = "待选择（选好后自动识别）";
                 VersionValue.Foreground = new SolidColorBrush(Color.FromRgb(0x86, 0x90, 0x9C));
@@ -374,6 +412,7 @@ namespace DouyinQualityHelper
             BtnRestore.IsEnabled = true;
             BtnCheck.IsEnabled = File.Exists(AppPaths.PageLog);
             BtnBrowse.IsEnabled = true;
+            if (BtnAutoLocate != null) BtnAutoLocate.IsEnabled = true;
 
             UpdateRunState();
             UpdateScriptInfo();
@@ -393,6 +432,119 @@ namespace DouyinQualityHelper
                 case "verified": return new SolidColorBrush(Color.FromRgb(0x00, 0xB4, 0x2A));
                 case "unsupported": return new SolidColorBrush(Color.FromRgb(0xC0, 0x39, 0x2B));
                 default: return new SolidColorBrush(Color.FromRgb(0xFF, 0x7D, 0x00));
+            }
+        }
+
+        /// <summary>
+        /// 一键获取抖音的具体位置：扫描进程、常见路径、注册表、各磁盘，
+        /// 找到可用安装目录后自动填入并记住。
+        /// </summary>
+        void InvokeAutoLocate()
+        {
+            WriteLog("正在自动查找抖音安装位置…");
+            _win.Cursor = System.Windows.Input.Cursors.Wait;
+            try
+            {
+                List<string> found = DouyinLocator.FindAllInstallRoots();
+                if (found.Count == 0)
+                {
+                    WriteLog("没有找到抖音安装目录，请点「浏览…」手动选择 douyin.exe。", "warn");
+                    MessageBox.Show(_win,
+                        "没有找到抖音的安装位置。\n\n请点「浏览…」手动选择抖音安装目录里的 douyin.exe。",
+                        "未找到抖音", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+
+                string root = found[0];
+                SetInstallRoot(root, true);
+                UpdateView();
+                WriteLog("已获取抖音位置：" + root, "ok");
+                if (found.Count > 1)
+                {
+                    WriteLog("还发现其他候选位置（已优先选用第一个）：", "info");
+                    for (int i = 1; i < found.Count; i++)
+                        WriteLog("  候选 " + (i + 1) + "：" + found[i]);
+                }
+                WriteLog("接下来：退出抖音 → 点「① 一键启用最高画质」");
+            }
+            catch (Exception ex)
+            {
+                WriteLog("自动获取位置失败：" + ex.Message, "err");
+            }
+            finally
+            {
+                _win.Cursor = System.Windows.Input.Cursors.Arrow;
+            }
+        }
+
+        /// <summary>判断异常链里是否包含权限不足。</summary>
+        static bool IsPermissionError(Exception ex)
+        {
+            for (Exception e = ex; e != null; e = e.InnerException)
+            {
+                if (e is UnauthorizedAccessException || e is System.Security.SecurityException)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 权限不足时通过 UAC 重新启动自己（管理员），把当前目录和要执行的动作传过去；
+        /// 新窗口会自动继续执行。用户拒绝 UAC 或提权失败时给出提示并返回 false。
+        /// </summary>
+        bool ElevateAndRun(string action, string root)
+        {
+            if (Elevation.IsAdministrator() || _isElevatedLaunch)
+            {
+                WriteLog("当前权限不足，且无法再次提权；请右键本程序选择「以管理员身份运行」。", "err");
+                return false;
+            }
+            if (string.IsNullOrEmpty(root))
+            {
+                WriteLog("尚未获取抖音位置，无法提权执行。", "err");
+                return false;
+            }
+
+            WriteLog("修改抖音安装目录需要管理员权限，正在请求提权（UAC）…", "warn");
+            string args = "--elevated-action " + action + " --root \"" +
+                          root.TrimEnd('\\').Replace("\"", "\\\"") + "\"";
+            if (Elevation.RelaunchAsAdministrator(args))
+            {
+                WriteLog("已打开管理员窗口，本窗口自动关闭并继续执行。", "ok");
+                try { _win.Close(); } catch { }
+                return true;
+            }
+
+            WriteLog("未获得管理员授权，本次操作未执行。", "warn");
+            MessageBox.Show(_win,
+                "修改抖音安装目录需要管理员权限。\n\n你取消了权限请求（UAC），本次操作没有执行。\n再次点击按钮，并在系统弹窗中点「是」即可。",
+                "需要管理员权限", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+
+        /// <summary>提权后的窗口自动执行入口。</summary>
+        void RunElevatedAction(string action)
+        {
+            WriteLog("管理员权限已获取，继续执行刚才的操作…", "ok");
+            string act = (action ?? "").ToLowerInvariant();
+            switch (act)
+            {
+                case "install":
+                    InvokeInstall();
+                    break;
+                case "restore":
+                    InvokeRestore();
+                    break;
+                case "autoupdate-disable":
+                case "autoupdate-enable":
+                    ToggleAutoUpdate();
+                    break;
+                case "kill":
+                    KillDouyinProcesses(false, true);
+                    break;
+                default:
+                    WriteLog("未知的提权动作：" + action, "warn");
+                    break;
             }
         }
 
@@ -448,6 +600,14 @@ namespace DouyinQualityHelper
             InstallPaths p;
             try { p = DouyinLocator.GetInstallPaths(_installRoot); }
             catch (Exception ex) { WriteLog(ex.Message, "err"); return; }
+
+            // 抖音装在 Program Files 等受保护目录时，普通权限写不进去：
+            // 先实测目录权限，不够就弹 UAC 提权重启并自动继续。
+            if (!Elevation.IsAdministrator() && !Elevation.CanWriteFile(p.Preload))
+            {
+                ElevateAndRun("install", _installRoot);
+                return;
+            }
 
             if (!EnsureDouyinClosed())
             {
@@ -521,20 +681,7 @@ namespace DouyinQualityHelper
                 string snap = Path.Combine(AppPaths.BackupDir, stamp);
                 Directory.CreateDirectory(snap);
                 File.Copy(p.Preload, Path.Combine(snap, "preload.js.before"), true);
-                try
-                {
-                    File.Copy(built, p.Preload, true);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // 抖音装在 Program Files 时，改它的文件需要管理员权限。
-                    // 直接抛出来的英文异常对普通用户毫无意义，这里换成可执行的提示。
-                    throw new InvalidOperationException(
-                        "没有权限写入抖音安装目录：" + p.Preload + "\n\n" +
-                        "抖音安装在系统目录（例如 C:\\Program Files）下，修改其中的文件需要管理员权限。\n\n" +
-                        "请右键本程序 → 「以管理员身份运行」，然后再点一次「① 一键启用最高画质」。",
-                        new UnauthorizedAccessException(p.Preload));
-                }
+                File.Copy(built, p.Preload, true);
                 WriteLog("已写入（md5 " + HashUtil.GetMd5(p.Preload).Substring(0, 8) + "）", "ok");
 
                 try
@@ -589,8 +736,20 @@ namespace DouyinQualityHelper
             }
             catch (Exception ex)
             {
-                WriteLog("启用出错：" + ex.Message, "err");
-                MessageBox.Show(_win, "启用出错：\n\n" + ex.Message, "出错", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (IsPermissionError(ex))
+                {
+                    WriteLog("写入抖音安装目录时权限不足。", "warn");
+                    if (ElevateAndRun("install", _installRoot)) return;
+                    WriteLog("启用出错：没有权限写入抖音目录。", "err");
+                    MessageBox.Show(_win,
+                        "没有权限写入抖音安装目录。\n\n请点击「一键启用最高画质」并在系统 UAC 弹窗中点「是」，\n或右键本程序选择「以管理员身份运行」。",
+                        "需要管理员权限", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else
+                {
+                    WriteLog("启用出错：" + ex.Message, "err");
+                    MessageBox.Show(_win, "启用出错：\n\n" + ex.Message, "出错", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
             finally
             {
@@ -612,6 +771,12 @@ namespace DouyinQualityHelper
             InstallPaths p;
             try { p = DouyinLocator.GetInstallPaths(_installRoot); }
             catch (Exception ex) { WriteLog(ex.Message, "err"); return; }
+
+            if (!Elevation.IsAdministrator() && !Elevation.CanWriteFile(p.Preload))
+            {
+                ElevateAndRun("restore", _installRoot);
+                return;
+            }
 
             if (!EnsureDouyinClosed())
             {
@@ -665,8 +830,20 @@ namespace DouyinQualityHelper
             }
             catch (Exception ex)
             {
-                WriteLog("还原出错：" + ex.Message, "err");
-                MessageBox.Show(_win, "还原出错：\n\n" + ex.Message, "出错", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (IsPermissionError(ex))
+                {
+                    WriteLog("还原时权限不足。", "warn");
+                    if (ElevateAndRun("restore", _installRoot)) return;
+                    WriteLog("还原出错：没有权限写入抖音目录。", "err");
+                    MessageBox.Show(_win,
+                        "没有权限写入抖音安装目录。\n\n请再次点击「还原官方原版」并在系统 UAC 弹窗中点「是」，\n或右键本程序选择「以管理员身份运行」。",
+                        "需要管理员权限", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else
+                {
+                    WriteLog("还原出错：" + ex.Message, "err");
+                    MessageBox.Show(_win, "还原出错：\n\n" + ex.Message, "出错", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
             finally
             {
@@ -750,6 +927,13 @@ namespace DouyinQualityHelper
                 }
 
                 foreach (var f in r.Failures) WriteLog(f, "err");
+
+                // 有的抖音进程权限更高（例如以管理员身份启动过），普通权限杀不掉：自动提权后再结束一次
+                if (r.RequiresElevation && !Elevation.IsAdministrator() && !_isElevatedLaunch)
+                {
+                    if (ElevateAndRun("kill", _installRoot)) return false;
+                }
+
                 string detail = "还有 " + r.Remaining.Count + " 个进程没能结束：\n  "
                     + ProcessKiller.Describe(r.Remaining) + "\n\n";
                 detail += r.RequiresElevation
@@ -1137,6 +1321,14 @@ namespace DouyinQualityHelper
 
             AutoUpdateState st = AutoUpdateBlocker.Inspect(_installRoot);
             string err;
+
+            // launcher_config.json 也在抖音安装目录里，普通权限改不动，先提权
+            string cfgPath = AutoUpdateBlocker.ConfigPathOf(_installRoot);
+            if (!Elevation.IsAdministrator() && !Elevation.CanWriteFile(cfgPath))
+            {
+                ElevateAndRun(st.Blocked ? "autoupdate-enable" : "autoupdate-disable", _installRoot);
+                return;
+            }
 
             if (st.Blocked)
             {
