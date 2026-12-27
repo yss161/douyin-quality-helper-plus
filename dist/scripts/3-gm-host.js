@@ -1,6 +1,6 @@
 /* ============================================================================
  * 抖音画质助手 · GM 兼容层
- * 版本 2.3.1 ｜ https://github.com/yss161/douyin-quality-helper-plus
+ * 版本 2.3.2 ｜ https://github.com/yss161/douyin-quality-helper-plus
  *
  * 让油猴脚本能在客户端里跑（进阶）
  *
@@ -288,7 +288,7 @@
       version: '1.0.0',
       script: {
         name: '抖音优化',
-        version: '2026.12.26.3',
+        version: '2026.12.27.1',
         namespace: 'https://github.com/WhiteSevs/TamperMonkeyScript',
         supportURL: 'https://github.com/WhiteSevs/TamperMonkeyScript/issues',
         description: '视频过滤、自定义清晰度、屏蔽弹窗等',

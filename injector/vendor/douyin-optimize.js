@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         抖音优化
 // @namespace    https://github.com/WhiteSevs/TamperMonkeyScript
-// @version      2026.12.26.3
+// @version      2026.12.27.1
 // @author       WhiteSevs
 // @description  视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等
 // @license      GPL-3.0-only
@@ -11194,7 +11194,7 @@
           position: fixed !important;
           top: auto !important;
           right: 20px !important;
-          bottom: 20px !important;
+          bottom: 64px !important;
           left: auto !important;
           width: auto !important;
           max-width: min(440px, calc(100vw - 40px)) !important;
@@ -11265,7 +11265,7 @@
         @media (max-width: 550px) {
           .qmsg.qmsg-data-position-bottomright {
             right: 12px !important;
-            bottom: 12px !important;
+            bottom: 56px !important;
             max-width: calc(100vw - 24px) !important;
           }
         }
@@ -11334,14 +11334,16 @@
         $style.id = "dy-download-progress-style";
         $style.innerHTML = `
           .dy-download-progress {
-            position: absolute;
-            left: 50%;
-            bottom: 72px;
-            transform: translateX(-50%);
+            position: fixed;
+            right: 20px;
+            bottom: 64px;
+            left: auto;
+            top: auto;
+            transform: none;
             z-index: 2147483000;
-            width: min(240px, 46vw);
-            padding: 7px 10px 8px;
+            width: min(260px, calc(100vw - 40px));
             box-sizing: border-box;
+            padding: 7px 10px 8px;
             background: rgba(20, 20, 20, .84);
             color: #fff;
             border: 1px solid rgba(255, 255, 255, .16);
@@ -11354,9 +11356,12 @@
             backdrop-filter: blur(6px);
             -webkit-backdrop-filter: blur(6px);
           }
-          .dy-download-progress.is-fixed {
-            position: fixed;
-            z-index: 2147483000;
+          @media (max-width: 550px) {
+            .dy-download-progress {
+              right: 12px;
+              bottom: 56px;
+              width: min(260px, calc(100vw - 24px));
+            }
           }
           .dy-download-progress-head {
             display: flex;
@@ -11414,31 +11419,13 @@
         ensureDownloadProgressStyle();
         document.querySelectorAll(".dy-download-progress").forEach(($el) => $el.remove());
         const $fullscreen = document.fullscreenElement;
-        let $host = null;
-        if ($fullscreen && $fullscreen.tagName !== "VIDEO" && $fullscreen.tagName !== "AUDIO") {
-          if (
-            activePlayerContainer &&
-            document.contains(activePlayerContainer) &&
-            $fullscreen.contains(activePlayerContainer)
-          ) {
-            $host = activePlayerContainer;
-          } else {
-            $host = $fullscreen;
-          }
-        } else if (activePlayerContainer && document.contains(activePlayerContainer)) {
-          $host = activePlayerContainer;
-        } else {
-          $host = document.body || document.documentElement;
-        }
+        const $host =
+          $fullscreen && $fullscreen.tagName !== "VIDEO" && $fullscreen.tagName !== "AUDIO"
+            ? $fullscreen
+            : document.body || document.documentElement;
         if (!$host) return null;
-        let isFixed = $host === document.body || $host === document.documentElement || $host === $fullscreen;
-        try {
-          if (!isFixed && window.getComputedStyle($host).position === "static") {
-            $host.style.position = "relative";
-          }
-        } catch (e) {}
         const $progress = domUtils.createElement("div", {
-          className: `dy-download-progress${isFixed ? " is-fixed" : ""}`,
+          className: "dy-download-progress",
           innerHTML: `
             <div class="dy-download-progress-head">
               <span class="dy-download-progress-name"></span>
@@ -11488,7 +11475,7 @@
             $name.textContent = "下载完成";
             $percent.textContent = "100%";
             $bar.style.width = "100%";
-            scheduleRemove(1800);
+            scheduleRemove(0);
           },
           fail(message) {
             if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
@@ -11497,7 +11484,7 @@
             $name.textContent = message || "下载失败";
             $percent.textContent = "失败";
             $bar.style.width = "100%";
-            scheduleRemove(3500);
+            scheduleRemove(0);
           },
         };
       };
@@ -11850,14 +11837,14 @@
               position: fixed !important;
               top: auto !important;
               right: 24px !important;
-              bottom: 24px !important;
+              bottom: 64px !important;
               left: auto !important;
               background: #1c1d22 !important;
               color: #e6e8ec !important;
               border: 1px solid rgba(255, 255, 255, .14) !important;
               border-radius: 12px !important;
               box-shadow: 0 14px 40px rgba(0, 0, 0, .55) !important;
-              max-height: calc(100vh - 48px) !important;
+              max-height: calc(100vh - 88px) !important;
               overflow: hidden !important;
             }
             .pops.dy-dl-pops .pops-title {
@@ -12068,7 +12055,7 @@
             @media (max-width: 550px) {
               .pops.dy-dl-pops {
                 right: 12px !important;
-                bottom: 12px !important;
+                bottom: 56px !important;
               }
             }
           `,

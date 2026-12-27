@@ -4,11 +4,11 @@
  * 内容：GM 兼容层 + 左侧栏设置入口 + UMD 依赖 + 原版用户脚本
  * 重新生成：node tools/build-userscript.js
  *
- * 版本：20261226135528（装载器据此判断内外部脚本谁更新）
+ * 版本：20261227042520（装载器据此判断内外部脚本谁更新）
  * =========================================================================*/
 ;(function () {
   var __dyBundleStart = Date.now();
-  try { window.__DY_BUNDLE_VERSION__ = 20261226135528; } catch (e) {}
+  try { window.__DY_BUNDLE_VERSION__ = 20261227042520; } catch (e) {}
 
 /* ==== dy-host ==== */
 /* ============================================================================
@@ -292,7 +292,7 @@
       version: '1.0.0',
       script: {
         name: '抖音优化',
-        version: '2026.12.26.3',
+        version: '2026.12.27.1',
         namespace: 'https://github.com/WhiteSevs/TamperMonkeyScript',
         supportURL: 'https://github.com/WhiteSevs/TamperMonkeyScript/issues',
         description: '视频过滤、自定义清晰度、屏蔽弹窗等',
@@ -29600,14 +29600,14 @@
 /* ====== LIVE-SHARE-CLEAN-END ====== */
 
 /* ====== SCRIPT-BEGIN ====== */
-window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","description":"视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等","author":"WhiteSevs","namespace":"https://github.com/WhiteSevs/TamperMonkeyScript","match":["*://*.douyin.com/*","*://*.iesdouyin.com/*"],"exclude":["*://creator.douyin.com/*"],"require":["https://fastly.jsdelivr.net/gh/WhiteSevs/TamperMonkeyScript@86be74b83fca4fa47521cded28377b35e1d7d2ac/lib/CoverUMD/index.js","https://fastly.jsdelivr.net/npm/@whitesev/utils@2.15.2/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/domutils@2.0.12/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/pops@4.2.10/dist/index.umd.js","https://fastly.jsdelivr.net/npm/qmsg@1.7.3/dist/index.umd.js"]};
+window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.27.1","description":"视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等","author":"WhiteSevs","namespace":"https://github.com/WhiteSevs/TamperMonkeyScript","match":["*://*.douyin.com/*","*://*.iesdouyin.com/*"],"exclude":["*://creator.douyin.com/*"],"require":["https://fastly.jsdelivr.net/gh/WhiteSevs/TamperMonkeyScript@86be74b83fca4fa47521cded28377b35e1d7d2ac/lib/CoverUMD/index.js","https://fastly.jsdelivr.net/npm/@whitesev/utils@2.15.2/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/domutils@2.0.12/dist/index.umd.js","https://fastly.jsdelivr.net/npm/@whitesev/pops@4.2.10/dist/index.umd.js","https://fastly.jsdelivr.net/npm/qmsg@1.7.3/dist/index.umd.js"]};
 (function () {
   var __run = function () {
     try {
       // ==UserScript==
       // @name         抖音优化
       // @namespace    https://github.com/WhiteSevs/TamperMonkeyScript
-      // @version      2026.12.26.3
+      // @version      2026.12.27.1
       // @author       WhiteSevs
       // @description  视频过滤，包括广告、直播或自定义规则，屏蔽登录弹窗、自定义视频清晰度、禁止自动播放、自动进入全屏、双击进入全屏、屏蔽弹幕和礼物特效、手机模式、自定义视频和评论区背景色等
       // @license      GPL-3.0-only
@@ -40800,7 +40800,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
                 position: fixed !important;
                 top: auto !important;
                 right: 20px !important;
-                bottom: 20px !important;
+                bottom: 64px !important;
                 left: auto !important;
                 width: auto !important;
                 max-width: min(440px, calc(100vw - 40px)) !important;
@@ -40871,7 +40871,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
               @media (max-width: 550px) {
                 .qmsg.qmsg-data-position-bottomright {
                   right: 12px !important;
-                  bottom: 12px !important;
+                  bottom: 56px !important;
                   max-width: calc(100vw - 24px) !important;
                 }
               }
@@ -40940,14 +40940,16 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
               $style.id = "dy-download-progress-style";
               $style.innerHTML = `
                 .dy-download-progress {
-                  position: absolute;
-                  left: 50%;
-                  bottom: 72px;
-                  transform: translateX(-50%);
+                  position: fixed;
+                  right: 20px;
+                  bottom: 64px;
+                  left: auto;
+                  top: auto;
+                  transform: none;
                   z-index: 2147483000;
-                  width: min(240px, 46vw);
-                  padding: 7px 10px 8px;
+                  width: min(260px, calc(100vw - 40px));
                   box-sizing: border-box;
+                  padding: 7px 10px 8px;
                   background: rgba(20, 20, 20, .84);
                   color: #fff;
                   border: 1px solid rgba(255, 255, 255, .16);
@@ -40960,9 +40962,12 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
                   backdrop-filter: blur(6px);
                   -webkit-backdrop-filter: blur(6px);
                 }
-                .dy-download-progress.is-fixed {
-                  position: fixed;
-                  z-index: 2147483000;
+                @media (max-width: 550px) {
+                  .dy-download-progress {
+                    right: 12px;
+                    bottom: 56px;
+                    width: min(260px, calc(100vw - 24px));
+                  }
                 }
                 .dy-download-progress-head {
                   display: flex;
@@ -41020,31 +41025,13 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
               ensureDownloadProgressStyle();
               document.querySelectorAll(".dy-download-progress").forEach(($el) => $el.remove());
               const $fullscreen = document.fullscreenElement;
-              let $host = null;
-              if ($fullscreen && $fullscreen.tagName !== "VIDEO" && $fullscreen.tagName !== "AUDIO") {
-                if (
-                  activePlayerContainer &&
-                  document.contains(activePlayerContainer) &&
-                  $fullscreen.contains(activePlayerContainer)
-                ) {
-                  $host = activePlayerContainer;
-                } else {
-                  $host = $fullscreen;
-                }
-              } else if (activePlayerContainer && document.contains(activePlayerContainer)) {
-                $host = activePlayerContainer;
-              } else {
-                $host = document.body || document.documentElement;
-              }
+              const $host =
+                $fullscreen && $fullscreen.tagName !== "VIDEO" && $fullscreen.tagName !== "AUDIO"
+                  ? $fullscreen
+                  : document.body || document.documentElement;
               if (!$host) return null;
-              let isFixed = $host === document.body || $host === document.documentElement || $host === $fullscreen;
-              try {
-                if (!isFixed && window.getComputedStyle($host).position === "static") {
-                  $host.style.position = "relative";
-                }
-              } catch (e) {}
               const $progress = domUtils.createElement("div", {
-                className: `dy-download-progress${isFixed ? " is-fixed" : ""}`,
+                className: "dy-download-progress",
                 innerHTML: `
                   <div class="dy-download-progress-head">
                     <span class="dy-download-progress-name"></span>
@@ -41094,7 +41081,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
                   $name.textContent = "下载完成";
                   $percent.textContent = "100%";
                   $bar.style.width = "100%";
-                  scheduleRemove(1800);
+                  scheduleRemove(0);
                 },
                 fail(message) {
                   if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
@@ -41103,7 +41090,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
                   $name.textContent = message || "下载失败";
                   $percent.textContent = "失败";
                   $bar.style.width = "100%";
-                  scheduleRemove(3500);
+                  scheduleRemove(0);
                 },
               };
             };
@@ -41456,14 +41443,14 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
                     position: fixed !important;
                     top: auto !important;
                     right: 24px !important;
-                    bottom: 24px !important;
+                    bottom: 64px !important;
                     left: auto !important;
                     background: #1c1d22 !important;
                     color: #e6e8ec !important;
                     border: 1px solid rgba(255, 255, 255, .14) !important;
                     border-radius: 12px !important;
                     box-shadow: 0 14px 40px rgba(0, 0, 0, .55) !important;
-                    max-height: calc(100vh - 48px) !important;
+                    max-height: calc(100vh - 88px) !important;
                     overflow: hidden !important;
                   }
                   .pops.dy-dl-pops .pops-title {
@@ -41674,7 +41661,7 @@ window.__DY_SCRIPT_META__ = {"name":"抖音优化","version":"2026.12.26.3","des
                   @media (max-width: 550px) {
                     .pops.dy-dl-pops {
                       right: 12px !important;
-                      bottom: 12px !important;
+                      bottom: 56px !important;
                     }
                   }
                 `,
